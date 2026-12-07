@@ -106,7 +106,7 @@ export class InputManager {
       this.isKeyDown('ArrowRight') ||
       this.touchActions.has('right');
 
-    const brake = this.isKeyDown('Space');
+    const brake = this.isKeyDown('Space') || this.touchActions.has('horn');
     const hornPressed =
       this.wasKeyJustPressed('Space') ||
       this.wasKeyJustPressed('KeyH') ||
