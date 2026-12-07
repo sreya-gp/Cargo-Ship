@@ -8,6 +8,7 @@ import { CargoContainerSystem } from './cargo.js';
 import { StabilitySystem } from './stability.js';
 import { MissionSystem, ConfettiSystem } from './missions.js';
 import { ObstacleAndPlatformSystem } from './obstacles.js';
+import { CargoCraneSystem } from './crane.js';
 
 /**
  * Handles keyboard and responsive touch input for side-scrolling navigation.
@@ -17,6 +18,7 @@ export class InputController {
     this.keys = new Set();
     this.justPressed = new Set();
     this.touchActions = new Set();
+    this.justPressedActions = new Set();
 
     window.addEventListener('keydown', (e) => {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) {
@@ -36,6 +38,7 @@ export class InputController {
       this.keys.clear();
       this.justPressed.clear();
       this.touchActions.clear();
+      this.justPressedActions.clear();
     });
 
     if (touchRoot) {
@@ -43,6 +46,9 @@ export class InputController {
         const action = btn.dataset.action;
         const down = (e) => {
           e.preventDefault();
+          if (!this.touchActions.has(action)) {
+            this.justPressedActions.add(action);
+          }
           this.touchActions.add(action);
           btn.classList.add('active');
         };
@@ -59,7 +65,7 @@ export class InputController {
     }
   }
 
-  getControls() {
+  getControls(craneMode = false) {
     const right =
       this.keys.has('KeyD') ||
       this.keys.has('ArrowRight') ||
@@ -78,10 +84,31 @@ export class InputController {
       this.touchActions.has('up');
     const brake = this.keys.has('Space') || this.touchActions.has('brake');
 
+    // Dedicated crane keys (J/L/I/U + E/Enter) always work; WASD/Arrows/Space also drive crane in Crane Mode
+    const craneMoveX =
+      (this.keys.has('KeyL') || (craneMode && right) ? 1 : 0) -
+      (this.keys.has('KeyJ') || (craneMode && left) ? 1 : 0);
+    const craneMoveY =
+      (this.keys.has('KeyU') || (craneMode && down) ? 1 : 0) -
+      (this.keys.has('KeyI') || (craneMode && up) ? 1 : 0);
+    const craneAction =
+      this.wasPressed('KeyE') ||
+      this.wasPressed('Enter') ||
+      (craneMode && (this.wasPressed('Space') || this.justPressedActions.has('brake')));
+
     return {
-      steerX: (right ? 1 : 0) - (left ? 1 : 0),
-      steerY: (down ? 1 : 0) - (up ? 1 : 0),
-      brake,
+      ship: craneMode
+        ? { steerX: 0, steerY: 0, brake: false }
+        : {
+            steerX: (right ? 1 : 0) - (left ? 1 : 0),
+            steerY: (down ? 1 : 0) - (up ? 1 : 0),
+            brake,
+          },
+      crane: {
+        moveX: craneMoveX,
+        moveY: craneMoveY,
+        actionPressed: craneAction,
+      },
     };
   }
 
@@ -95,6 +122,7 @@ export class InputController {
 
   endFrame() {
     this.justPressed.clear();
+    this.justPressedActions.clear();
   }
 }
 
@@ -115,6 +143,7 @@ export class GameEngine {
     );
     this.stability = new StabilitySystem();
     this.obstacles = new ObstacleAndPlatformSystem();
+    this.crane = new CargoCraneSystem(this.sound, this.cargo, this.particles);
     this.confetti = new ConfettiSystem();
     this.missions = new MissionSystem(
       this.sound,
@@ -203,6 +232,8 @@ export class GameEngine {
     this.btnReplayLevel = document.getElementById('btn-replay-level');
     this.btnLevel = document.getElementById('btn-level');
     this.btnCruise = document.getElementById('btn-cruise');
+    this.btnCraneMode = document.getElementById('btn-crane-mode');
+    this.btnTouchAction = document.getElementById('btn-touch-action');
     this.btnSound = document.getElementById('btn-sound');
     this.btnTouchToggle = document.getElementById('btn-touch-toggle');
     this.btnPause = document.getElementById('btn-pause');
@@ -222,6 +253,7 @@ export class GameEngine {
 
     this.btnLevel.addEventListener('click', () => this._handleLevelSwitch());
     this.btnCruise.addEventListener('click', () => this._toggleCruise());
+    this.btnCraneMode.addEventListener('click', () => this._toggleCraneMode());
     this.btnSound.addEventListener('click', () => this._toggleSound());
     this.btnTouchToggle.addEventListener('click', () => this._toggleTouchBar());
     this.btnPause.addEventListener('click', () => this._togglePause());
@@ -278,6 +310,7 @@ export class GameEngine {
     this.ship.visualFacing = 1;
     this.environment.setWaveScale(cfg.waveScale);
     this.cargo.resetForLevel(targetLevel);
+    this.crane.reset();
     this.obstacles.resetForLevel(targetLevel);
     this.missions.startLevel(targetLevel, cfg.startX, resetScore);
     this.camera.snapTo(this.ship.x);
@@ -453,6 +486,20 @@ export class GameEngine {
     this.touchBar.classList.toggle('hidden', !showTouch);
   }
 
+  _toggleCraneMode() {
+    this.crane.enabled = !this.crane.enabled;
+    this.btnCraneMode.textContent = this.crane.enabled ? 'CRANE: ON' : 'CRANE: OFF';
+    this.btnCraneMode.classList.toggle('active', this.crane.enabled);
+    if (this.btnTouchAction) {
+      this.btnTouchAction.textContent = this.crane.enabled ? 'HOOK' : 'BRAKE';
+    }
+    this._showToast(
+      this.crane.enabled
+        ? 'CRANE MODE ON: WASD/ARROWS MOVE · SPACE ATTACH/DROP'
+        : 'SHIP HELM MODE RESTORED'
+    );
+  }
+
   _toggleCruise() {
     this.autoCruise = !this.autoCruise;
     this.btnCruise.textContent = this.autoCruise ? 'AUTO-CRUISE: ON' : 'AUTO-CRUISE: OFF';
@@ -529,6 +576,9 @@ export class GameEngine {
     if (this.input.wasPressed('KeyC')) {
       this._toggleCruise();
     }
+    if (this.input.wasPressed('KeyK')) {
+      this._toggleCraneMode();
+    }
     if (this.input.wasPressed('KeyH')) {
       this._toggleHUD();
     }
@@ -544,10 +594,11 @@ export class GameEngine {
   }
 
   _update(dt) {
-    const controls = this.input.getControls();
-    const hasManualInput = controls.steerX !== 0 || controls.steerY !== 0 || controls.brake;
+    const inputSet = this.input.getControls(this.crane.enabled);
+    const shipControls = inputSet.ship;
+    const hasManualShip = shipControls.steerX !== 0 || shipControls.steerY !== 0 || shipControls.brake;
 
-    if (hasManualInput && this.autoCruise) {
+    if (hasManualShip && this.autoCruise) {
       // Allow seamless manual takeover when pressing WASD, Arrows, Space, or Touch
       this.autoCruise = false;
       this.btnCruise.textContent = 'AUTO-CRUISE: OFF';
@@ -556,7 +607,7 @@ export class GameEngine {
 
     const activeControls = this.autoCruise
       ? { steerX: 0.62, steerY: 0, brake: false }
-      : controls;
+      : shipControls;
 
     this.environment.update(dt, this.camera);
     this.obstacles.update(dt, this.environment.time);
@@ -582,6 +633,7 @@ export class GameEngine {
       this.cargo.getTotalWeight(),
       this.stability.totalListAngle
     );
+    this.crane.update(dt, inputSet.crane, this.renderer, this.camera, this.ship, this.environment);
     this.cargo.update(dt, this.camera, this.ship, this.environment, this.stability.stability);
 
     // Check ship collision with moving loading platforms, barrels, buoys & rocks
@@ -651,11 +703,12 @@ export class GameEngine {
       activePort.label
     );
 
-    // Hero G0269 Cargo Ship, 2.5D depth-sorted obstacles/platforms, water reflection & wakes
+    // Hero G0269 Cargo Ship, 2.5D depth-sorted obstacles/platforms, crane rig, reflection & wakes
     environment.renderShipReflection(renderer, camera, ship);
     this.obstacles.renderBackObstacles(renderer, camera, environment, ship);
     particles.renderBehindShip(renderer, camera);
     ship.render(renderer, camera, environment.time, this.cargo);
+    this.crane.render(renderer, camera, ship, environment);
     this.cargo.renderFallingContainers(renderer, camera, ship.scale);
     this.obstacles.renderFrontObstacles(renderer, camera, environment, ship);
     particles.renderInFrontOfShip(renderer, camera);

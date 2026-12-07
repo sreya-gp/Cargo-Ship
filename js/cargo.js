@@ -31,6 +31,7 @@ export class CargoContainerSystem {
     this.stagingBay = [];
     this.dragState = null;
     this.hoverPreview = null;
+    this.cranePreview = null;
     this.instabilityRatio = 0;
 
     this.trayRoot = document.getElementById('cargo-staging-items');
@@ -331,6 +332,146 @@ export class CargoContainerSystem {
       }
     }
     return false;
+  }
+
+  /**
+   * Used by the overhead CargoCraneSystem to attach the nearest exposed deck or sliding container.
+   */
+  grabNearestToScreenPoint(px, py, camera, ship, maxRadius = 46) {
+    const local = this.screenToShipLocal(px, py, camera, ship);
+
+    // Check sliding unstable containers first
+    for (let i = this.fallingContainers.length - 1; i >= 0; i--) {
+      const f = this.fallingContainers[i];
+      if (f.phase !== 'sliding') continue;
+      const cx = f.localX + f.width * 0.5;
+      const cy = f.localY + f.height * 0.5;
+      if (Math.hypot(local.x - cx, local.y - cy) <= maxRadius) {
+        this.fallingContainers.splice(i, 1);
+        const worldPos = this.shipLocalToWorld(cx, cy, ship);
+        this._emitLiftBurst(worldPos.x, worldPos.y, '#34d399');
+        this.sound.playPickup();
+        if (this.onPickup) this.onPickup(f);
+        return {
+          uid: f.uid,
+          span: f.span,
+          width: f.width,
+          height: f.height,
+          weight: f.weight,
+          label: f.label,
+          color: f.color,
+        };
+      }
+    }
+
+    // Check stacked deck containers top-to-bottom
+    for (let i = this.deckContainers.length - 1; i >= 0; i--) {
+      const c = this.deckContainers[i];
+      const bounds = this.getContainerLocalRect(c);
+      const cx = bounds.x + (c.slideOffsetX || 0) + bounds.w * 0.5;
+      const cy = bounds.y + (c.animYOffset || 0) + bounds.h * 0.5;
+      if (Math.hypot(local.x - cx, local.y - cy) <= maxRadius) {
+        if (this.hasContainerAbove(c)) {
+          c.shakeTimer = 0.35;
+          this.sound.playInvalid();
+          this._notify('UNLOAD TOP CONTAINER FIRST', true);
+          return 'BLOCKED';
+        }
+        this.deckContainers.splice(i, 1);
+        const worldPos = this.shipLocalToWorld(cx, cy, ship);
+        this._emitLiftBurst(worldPos.x, worldPos.y, c.color);
+        this.sound.playPickup();
+        if (this.onPickup) this.onPickup(c);
+        return {
+          uid: c.uid,
+          span: c.span,
+          width: c.width,
+          height: c.height,
+          weight: c.weight,
+          label: c.label,
+          color: c.color,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  setCranePreview(preview) {
+    this.cranePreview = preview;
+  }
+
+  placeFromCrane(container, preview, hookScreenX, hookScreenY, swingVx, camera, ship) {
+    const local = this.screenToShipLocal(hookScreenX, hookScreenY, camera, ship);
+    const targetRect = this.getSlotRect(preview.slot, preview.tier, container.span);
+    const dropStartOffset = Math.min(-10, local.y - (targetRect.y + targetRect.h * 0.5));
+
+    this.deckContainers.push({
+      ...container,
+      slot: preview.slot,
+      tier: preview.tier,
+      slideOffsetX: 0,
+      slideVx: Math.max(-18, Math.min(18, swingVx * 0.14)),
+      animYOffset: dropStartOffset,
+      animVy: 85,
+      scalePulse: 0.45,
+      shakeTimer: 0,
+    });
+
+    this.sound.playSnap(container.span);
+    ship.addCargoImpact(container.weight);
+
+    const impactWorld = this.shipLocalToWorld(
+      targetRect.x + targetRect.w * 0.5,
+      targetRect.y + targetRect.h,
+      ship
+    );
+    this._emitPlaceBurst(impactWorld.x, impactWorld.y, container.color, container.span);
+    this._notify(`CRANE LOCKED ${container.label} AT BAY ${preview.slot + 1}`);
+    if (this.onPlace) this.onPlace(container);
+  }
+
+  returnToStaging(container) {
+    this.stagingBay.push({
+      uid: container.uid,
+      span: container.span,
+      width: container.width,
+      height: container.height,
+      weight: container.weight,
+      label: container.label,
+      color: container.color,
+    });
+    if (this.stagingBay.length > 6) this.stagingBay.shift();
+    this.renderStagingTray();
+    this.sound.playPickup();
+    this._notify(`${container.label} RETURNED TO LOADER`);
+  }
+
+  dropFreefallFromScreen(container, worldX, worldY, worldVx, worldVy, angle, angularVel) {
+    this.sound.playSlideBreak();
+    this._notify(`${container.label} RELEASED OVERBOARD!`, true);
+    this.fallingContainers.push({
+      uid: container.uid,
+      label: container.label,
+      color: container.color,
+      weight: container.weight,
+      span: container.span,
+      width: container.width,
+      height: container.height,
+      phase: 'falling',
+      localX: 0,
+      localY: 0,
+      localVx: 0,
+      worldX,
+      worldY,
+      worldVx,
+      worldVy,
+      angle,
+      angularVel,
+      alpha: 1,
+      sinkTimer: 0,
+      leanSign: worldVx >= 0 ? 1 : -1,
+    });
   }
 
   handlePointerMove(px, py) {
@@ -988,18 +1129,19 @@ export class CargoContainerSystem {
       ctx.restore();
     }
 
-    // Render live snap preview ghost on the deck
-    if (this.hoverPreview) {
+    // Render live snap preview ghost on the deck (from mouse/touch drag or overhead crane)
+    const activePreview = this.hoverPreview || this.cranePreview;
+    if (activePreview) {
       const ghost = this.getSlotRect(
-        this.hoverPreview.slot,
-        this.hoverPreview.tier,
-        this.hoverPreview.span
+        activePreview.slot,
+        activePreview.tier,
+        activePreview.span
       );
       ctx.save();
-      ctx.fillStyle = this.hoverPreview.valid
+      ctx.fillStyle = activePreview.valid
         ? 'rgba(52, 211, 153, 0.34)'
         : 'rgba(244, 63, 94, 0.34)';
-      ctx.strokeStyle = this.hoverPreview.valid ? '#34d399' : '#fb7185';
+      ctx.strokeStyle = activePreview.valid ? '#34d399' : '#fb7185';
       ctx.lineWidth = 2;
       ctx.setLineDash([5, 3]);
       ctx.fillRect(ghost.x, ghost.y, ghost.w, ghost.h);
