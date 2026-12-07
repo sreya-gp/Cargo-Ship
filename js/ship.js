@@ -150,13 +150,25 @@ export class CargoShipEntity {
     this.impactDip = 0;
     this.impactVel = 0;
 
+    this.hullHealth = 100;
+    this.damageCooldown = 0;
+    this.damageFlashTimer = 0;
+    this.recoilTilt = 0;
+
     this.smokeTimer = 0;
     this.wakeTimer = 0;
     this.turnSplashTimer = 0;
   }
 
+  triggerDamageFlash(pushDir = -1) {
+    this.damageCooldown = 0.85;
+    this.damageFlashTimer = 0.45;
+    this.recoilTilt = -pushDir * 0.085;
+    this.impactVel += 38;
+  }
+
   getTotalTilt() {
-    return this.pitch + this.turnHeel + this.listAngle;
+    return this.pitch + this.turnHeel + this.listAngle + this.recoilTilt;
   }
 
   addCargoImpact(weight = 24) {
@@ -173,6 +185,9 @@ export class CargoShipEntity {
    */
   update(dt, controls, environment, particles, cargoWeight = 0, listAngle = 0) {
     this.listAngle = listAngle;
+    this.damageCooldown = Math.max(0, this.damageCooldown - dt);
+    this.damageFlashTimer = Math.max(0, this.damageFlashTimer - dt);
+    this.recoilTilt *= Math.pow(0.03, dt);
     const { steerX, steerY, brake } = controls;
 
     // 1. Update heading target & smooth turning interpolation
@@ -463,6 +478,19 @@ export class CargoShipEntity {
     ctx.fillStyle = '#f8fafc';
     ctx.fillText('G0269', 0, 0);
     ctx.restore();
+
+    // Red hull damage impact flash overlay
+    if (this.damageFlashTimer > 0) {
+      const flashAlpha = (this.damageFlashTimer / 0.45) * 0.55;
+      ctx.fillStyle = `rgba(244, 63, 94, ${flashAlpha})`;
+      ctx.beginPath();
+      ctx.moveTo(-136, -14);
+      ctx.lineTo(156, -22);
+      ctx.lineTo(146, 20);
+      ctx.lineTo(-128, 20);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     ctx.restore();
     renderer.countDraw(9);

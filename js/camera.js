@@ -13,6 +13,13 @@ export class Camera2D {
     this.lookAheadFactor = 0.95;
     this.swayClock = 0;
     this.swayY = 0;
+    this.trauma = 0;
+    this.shakeX = 0;
+    this.shakeY = 0;
+  }
+
+  addTrauma(amount) {
+    this.trauma = Math.min(1, this.trauma + amount);
   }
 
   setViewport(width, height) {
@@ -35,8 +42,20 @@ export class Camera2D {
     this.x += (desiredX - this.x) * alpha;
     this.clampToWorld();
 
-    // Gentle ocean swell camera breathing
-    this.swayY = Math.sin(this.swayClock * 1.1) * 1.8;
+    // Decay trauma-based impact screen shake
+    if (this.trauma > 0.002) {
+      const power = this.trauma * this.trauma * 18;
+      this.shakeX = (Math.random() * 2 - 1) * power;
+      this.shakeY = (Math.random() * 2 - 1) * power;
+      this.trauma = Math.max(0, this.trauma - dt * 2.2);
+    } else {
+      this.trauma = 0;
+      this.shakeX = 0;
+      this.shakeY = 0;
+    }
+
+    // Gentle ocean swell camera breathing + impact shake
+    this.swayY = Math.sin(this.swayClock * 1.1) * 1.8 + this.shakeY;
   }
 
   clampToWorld() {
@@ -49,7 +68,7 @@ export class Camera2D {
    * Computes screen X for a world coordinate under a given parallax multiplier.
    */
   worldToScreenX(worldX, parallax = 1.0) {
-    return worldX - this.x * parallax;
+    return worldX - this.x * parallax + this.shakeX * parallax;
   }
 
   /**

@@ -7,6 +7,7 @@ import { SoundSystem } from './audio.js';
 import { CargoContainerSystem } from './cargo.js';
 import { StabilitySystem } from './stability.js';
 import { MissionSystem, ConfettiSystem } from './missions.js';
+import { ObstacleAndPlatformSystem } from './obstacles.js';
 
 /**
  * Handles keyboard and responsive touch input for side-scrolling navigation.
@@ -113,6 +114,7 @@ export class GameEngine {
       this._showToast(msg, isErr)
     );
     this.stability = new StabilitySystem();
+    this.obstacles = new ObstacleAndPlatformSystem();
     this.confetti = new ConfettiSystem();
     this.missions = new MissionSystem(
       this.sound,
@@ -152,6 +154,9 @@ export class GameEngine {
     this.hudSpeed = document.getElementById('hud-speed');
     this.hudHeading = document.getElementById('hud-heading');
     this.hudCargo = document.getElementById('hud-cargo');
+    this.hudHealthCard = document.getElementById('hud-health-card');
+    this.hudHealthText = document.getElementById('hud-health-text');
+    this.hudHealthBar = document.getElementById('hud-health-bar');
     this.hudTimerCard = document.getElementById('hud-timer-card');
     this.hudTimerText = document.getElementById('hud-timer-text');
     this.hudTimerBar = document.getElementById('hud-timer-bar');
@@ -259,11 +264,16 @@ export class GameEngine {
     this.particles.clear();
     this.ship.x = cfg.startX;
     this.ship.vx = 0;
+    this.ship.hullHealth = 100;
+    this.ship.damageCooldown = 0;
+    this.ship.damageFlashTimer = 0;
+    this.ship.recoilTilt = 0;
     this.ship.laneOffset = 0;
     this.ship.targetFacing = 1;
     this.ship.visualFacing = 1;
     this.environment.setWaveScale(cfg.waveScale);
     this.cargo.resetForLevel(targetLevel);
+    this.obstacles.resetForLevel(targetLevel);
     this.missions.startLevel(targetLevel, cfg.startX, resetScore);
     this.camera.snapTo(this.ship.x);
 
@@ -457,6 +467,7 @@ export class GameEngine {
       this._update(dt);
     } else if (this.state === GameState.LEVEL_COMPLETE || this.state === GameState.GAME_OVER) {
       this.environment.update(dt, this.camera);
+      this.obstacles.update(dt, this.environment.time);
       this.particles.update(dt);
       this.confetti.update(dt);
       this.ship.update(
@@ -467,6 +478,8 @@ export class GameEngine {
         this.cargo.getTotalWeight(),
         this.stability.totalListAngle
       );
+      this.camera.update(this.ship.x, this.ship.vx, this.ship.visualFacing, dt);
+      this._updateHUD();
     }
 
     this._render();
@@ -514,6 +527,7 @@ export class GameEngine {
       : controls;
 
     this.environment.update(dt, this.camera);
+    this.obstacles.update(dt, this.environment.time);
 
     const waveSlope = this.environment.getWaveSlope(this.ship.x);
     const stabilityResult = this.stability.update(
@@ -537,6 +551,31 @@ export class GameEngine {
       this.stability.totalListAngle
     );
     this.cargo.update(dt, this.camera, this.ship, this.environment, this.stability.stability);
+
+    // Check ship collision with moving loading platforms, barrels, buoys & rocks
+    const hit = this.obstacles.checkShipCollisions(this.ship, this.environment, this.particles);
+    if (hit) {
+      this.ship.hullHealth = Math.max(0, this.ship.hullHealth - hit.damage);
+      this.missions.score = Math.max(0, this.missions.score - hit.scorePenalty);
+      this.camera.addTrauma(0.62);
+      this.sound.playCollisionImpact();
+      this._showToast(`IMPACT: ${hit.label}! -${hit.damage}% HULL`, true);
+
+      if (this.ship.hullHealth <= 0) {
+        const cfg = this.missions.getLevelConfig();
+        this._handleLevelFailed({
+          levelId: cfg.id,
+          levelName: cfg.name,
+          reason: `Hull breached after colliding with ${hit.label.toLowerCase()}.`,
+          cargoCount: this.cargo.deckContainers.length,
+          requiredCargo: cfg.requiredCargo,
+          stability: this.stability.stability,
+          missionProgress: `${this.missions.getMissionDisplayNumber()} / ${this.missions.getTotalMissions()}`,
+          totalScore: this.missions.score,
+        });
+        return;
+      }
+    }
 
     this._missionState = this.missions.update(dt, {
       ship: this.ship,
@@ -577,11 +616,13 @@ export class GameEngine {
       levelCfg.id === 1 ? 'TARGET PORT' : 'EAST TERMINAL'
     );
 
-    // Hero G0269 Cargo Ship, rippled water reflection & wakes sitting in the active ocean plane
+    // Hero G0269 Cargo Ship, 2.5D depth-sorted obstacles/platforms, water reflection & wakes
     environment.renderShipReflection(renderer, camera, ship);
+    this.obstacles.renderBackObstacles(renderer, camera, environment, ship);
     particles.renderBehindShip(renderer, camera);
     ship.render(renderer, camera, environment.time, this.cargo);
     this.cargo.renderFallingContainers(renderer, camera, ship.scale);
+    this.obstacles.renderFrontObstacles(renderer, camera, environment, ship);
     particles.renderInFrontOfShip(renderer, camera);
 
     // Layer 5 (Foreground multi-frequency ocean waves, sunlight reflections, buoys & mist)
@@ -709,6 +750,15 @@ export class GameEngine {
 
     if (this.hudCargo) {
       this.hudCargo.textContent = `${this.cargo.deckContainers.length} BOX · ${this.cargo.getTotalWeight()} t`;
+    }
+
+    if (this.hudHealthText) {
+      const hp = Math.max(0, Math.round(this.ship.hullHealth));
+      this.hudHealthText.textContent = `${hp}%`;
+      this.hudHealthBar.style.width = `${hp}%`;
+      this.hudHealthBar.classList.toggle('warning', hp <= 60 && hp > 30);
+      this.hudHealthBar.classList.toggle('critical', hp <= 30);
+      this.hudHealthCard.classList.toggle('hit', this.ship.damageFlashTimer > 0);
     }
 
     if (this.hudStabilityText) {

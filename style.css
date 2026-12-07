@@ -946,3 +946,30 @@ kbd {
   color: var(--text-muted);
   margin-bottom: 16px;
 }
+
+/* Hull Health HUD Meter */
+.health-badge {
+  min-width: 138px;
+  gap: 4px;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.health-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #059669, #34d399);
+  transition: width 140ms ease, background 180ms ease;
+}
+
+.health-fill.warning {
+  background: linear-gradient(90deg, #d97706, #fbbf24);
+}
+
+.health-fill.critical {
+  background: linear-gradient(90deg, #e11d48, #fb7185);
+}
+
+.health-badge.hit {
+  border-color: rgba(244, 63, 94, 0.9);
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.55);
+}
