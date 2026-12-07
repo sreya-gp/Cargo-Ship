@@ -59,13 +59,6 @@ export class CargoContainerSystem {
     }
     this._refillStagingBay();
   }
-    // Starter colorful multi-size cargo manifest on MV G0269
-    this._placeImmediate(0, 0, 2, PALETTE.containerColors[0]); // 40ft Crimson
-    this._placeImmediate(2, 0, 1, PALETTE.containerColors[1]); // 20ft Blue
-    this._placeImmediate(3, 0, 3, PALETTE.containerColors[2]); // 60ft Amber
-    this._placeImmediate(0, 1, 2, PALETTE.containerColors[3]); // 40ft Emerald on tier 1
-    this._placeImmediate(3, 1, 2, PALETTE.containerColors[4]); // 40ft Violet on tier 1
-  }
 
   _placeImmediate(slot, tier, span, color) {
     const spec = CONTAINER_SPECS[span];
@@ -79,6 +72,8 @@ export class CargoContainerSystem {
       weight: spec.weight,
       label: spec.label,
       color,
+      slideOffsetX: 0,
+      slideVx: 0,
       animYOffset: 0,
       animVy: 0,
       scalePulse: 0,
@@ -163,9 +158,10 @@ export class CargoContainerSystem {
       width: rect.w,
       height: rect.h,
       phase: 'sliding', // 'sliding' -> 'falling' -> 'sinking'
-      localX: rect.x,
-      localY: rect.y,
-      localVx: leanSign * 42,
+      localX: rect.x + (c.slideOffsetX || 0),
+      localY: rect.y + (c.animYOffset || 0),
+      localVx: (c.slideVx || 0) + leanSign * 42,
+      localVy: 0,
       worldX: breakWorld.x,
       worldY: breakWorld.y,
       worldVx: 0,
@@ -251,15 +247,61 @@ export class CargoContainerSystem {
     this.sound.unlock();
 
     const local = this.screenToShipLocal(px, py, camera, ship);
-    // Check top-to-bottom so upper stacked containers take priority
+
+    // 1. Allow grabbing & rescuing actively sliding unstable containers on deck!
+    for (let i = this.fallingContainers.length - 1; i >= 0; i--) {
+      const f = this.fallingContainers[i];
+      if (f.phase !== 'sliding') continue;
+      if (
+        local.x >= f.localX - 8 &&
+        local.x <= f.localX + f.width + 8 &&
+        local.y >= f.localY - 8 &&
+        local.y <= f.localY + f.height + 8
+      ) {
+        this.fallingContainers.splice(i, 1);
+        const worldPos = this.shipLocalToWorld(f.localX + f.width * 0.5, f.localY + f.height * 0.5, ship);
+        this._emitLiftBurst(worldPos.x, worldPos.y, '#34d399');
+
+        this.dragState = {
+          source: 'rescue',
+          container: {
+            uid: f.uid,
+            span: f.span,
+            width: f.width,
+            height: f.height,
+            weight: f.weight,
+            label: f.label,
+            color: f.color,
+            slideOffsetX: 0,
+            slideVx: 0,
+            animYOffset: 0,
+            animVy: 0,
+            scalePulse: 1,
+            shakeTimer: 0,
+          },
+          pointerX: px,
+          pointerY: py,
+          prevPointerX: px,
+          tilt: 0,
+        };
+        this.sound.playPickup();
+        this._notify(`RESCUING UNSTABLE ${f.label}!`);
+        if (this.onPickup) this.onPickup(f);
+        return true;
+      }
+    }
+
+    // 2. Check stacked deck containers top-to-bottom (including sliding/shifting offset)
     for (let i = this.deckContainers.length - 1; i >= 0; i--) {
       const c = this.deckContainers[i];
       const bounds = this.getContainerLocalRect(c);
+      const cx = bounds.x + (c.slideOffsetX || 0);
+      const cy = bounds.y + (c.animYOffset || 0);
       if (
-        local.x >= bounds.x - 4 &&
-        local.x <= bounds.x + bounds.w + 4 &&
-        local.y >= bounds.y - 4 &&
-        local.y <= bounds.y + bounds.h + 4
+        local.x >= cx - 5 &&
+        local.x <= cx + bounds.w + 5 &&
+        local.y >= cy - 5 &&
+        local.y <= cy + bounds.h + 5
       ) {
         if (this.hasContainerAbove(c)) {
           c.shakeTimer = 0.35;
@@ -270,14 +312,14 @@ export class CargoContainerSystem {
 
         // Lift container off deck
         this.deckContainers.splice(i, 1);
-        const worldPos = this.shipLocalToWorld(bounds.x + bounds.w * 0.5, bounds.y + bounds.h * 0.5, ship);
+        const worldPos = this.shipLocalToWorld(cx + bounds.w * 0.5, cy + bounds.h * 0.5, ship);
         this._emitLiftBurst(worldPos.x, worldPos.y, c.color);
 
         this.dragState = {
           source: 'deck',
           originSlot: c.slot,
           originTier: c.tier,
-          container: { ...c, animYOffset: 0, animVy: 0, scalePulse: 1, shakeTimer: 0 },
+          container: { ...c, slideOffsetX: 0, slideVx: 0, animYOffset: 0, animVy: 0, scalePulse: 1, shakeTimer: 0 },
           pointerX: px,
           pointerY: py,
           prevPointerX: px,
@@ -337,6 +379,8 @@ export class CargoContainerSystem {
         ...container,
         slot: preview.slot,
         tier: preview.tier,
+        slideOffsetX: 0,
+        slideVx: 0,
         animYOffset: dropStartOffset,
         animVy: 80,
         scalePulse: 0.45,
@@ -352,7 +396,8 @@ export class CargoContainerSystem {
         ship
       );
       this._emitPlaceBurst(impactWorld.x, impactWorld.y, container.color, container.span);
-      this._notify(`${container.label} (${container.weight}t) SECURED AT BAY ${preview.slot + 1}`);
+      const msgPrefix = source === 'rescue' ? 'RESCUED ' : '';
+      this._notify(`${msgPrefix}${container.label} (${container.weight}t) SECURED AT BAY ${preview.slot + 1}`);
       if (this.onPlace) this.onPlace(container);
 
       if (source === 'staging') {
@@ -372,6 +417,8 @@ export class CargoContainerSystem {
           ...container,
           slot: originSlot,
           tier: originTier,
+          slideOffsetX: 0,
+          slideVx: 0,
           animYOffset: -14,
           animVy: 40,
           scalePulse: 0,
@@ -584,17 +631,20 @@ export class CargoContainerSystem {
   }
 
   update(dt, camera, ship, environment, stability = 100) {
-    this.instabilityRatio = Math.max(0, (42 - stability) / 42);
+    this.instabilityRatio = Math.max(0, (48 - stability) / 48);
+    const tilt = ship.getTotalTilt();
+    const waveSlope = environment ? environment.getWaveSlope(ship.x) : 0;
 
-    // Update spring stacking drop & shake animations on deck containers
-    for (const c of this.deckContainers) {
+    // 1. Update deck container vertical bounce + dynamic tilt/wave lateral reaction
+    for (let i = this.deckContainers.length - 1; i >= 0; i--) {
+      const c = this.deckContainers[i];
       if (c.animYOffset < 0 || Math.abs(c.animVy) > 1) {
         c.animVy += 980 * dt; // Gravity pull during stack drop
         c.animYOffset += c.animVy * dt;
         if (c.animYOffset >= 0) {
           c.animYOffset = 0;
           if (Math.abs(c.animVy) > 65) {
-            c.animVy = -c.animVy * 0.24; // Subtle metallic bounce
+            c.animVy = -c.animVy * 0.3; // Metallic deck bounce
           } else {
             c.animVy = 0;
           }
@@ -607,12 +657,61 @@ export class CargoContainerSystem {
       if (c.shakeTimer > 0) {
         c.shakeTimer = Math.max(0, c.shakeTimer - dt);
       }
+
+      // Dynamic tilt & wave sliding reaction on top-exposed containers
+      const exposed = !this.hasContainerAbove(c);
+      if (exposed && (Math.abs(tilt) > 0.085 || stability < 58)) {
+        const lateralForce = Math.sin(tilt) * 145 + Math.sin(waveSlope) * 38;
+        const lockFriction = 14 + (stability / 100) * 18;
+        if (Math.abs(lateralForce) > lockFriction) {
+          const netAccel = lateralForce - Math.sign(lateralForce) * lockFriction;
+          c.slideVx = (c.slideVx || 0) + netAccel * dt;
+        } else {
+          c.slideVx = (c.slideVx || 0) * Math.pow(0.05, dt);
+        }
+        c.slideOffsetX = (c.slideOffsetX || 0) + (c.slideVx || 0) * dt;
+
+        // Check horizontal collision against adjacent containers on the same tier
+        const myRect = this.getContainerLocalRect(c);
+        const myLeft = myRect.x + c.slideOffsetX;
+        const myRight = myLeft + myRect.w;
+        for (const other of this.deckContainers) {
+          if (other.uid === c.uid || other.tier !== c.tier) continue;
+          const oRect = this.getContainerLocalRect(other);
+          const oLeft = oRect.x + (other.slideOffsetX || 0);
+          const oRight = oLeft + oRect.w;
+          if (myRight > oLeft && myLeft < oRight) {
+            const pushDir = myLeft < oLeft ? -1 : 1;
+            const overlap = pushDir < 0 ? myRight - oLeft : oRight - myLeft;
+            c.slideOffsetX += pushDir * overlap;
+            if (Math.abs(c.slideVx) > 12) {
+              other.slideVx = (other.slideVx || 0) - pushDir * Math.abs(c.slideVx) * 0.4;
+              other.shakeTimer = 0.2;
+              c.slideVx = pushDir * Math.abs(c.slideVx) * 0.35;
+            } else {
+              c.slideVx = 0;
+            }
+          }
+        }
+
+        // Break loose completely into free sliding physics if shifted past twist-lock tolerance
+        if (Math.abs(c.slideOffsetX) >= 16) {
+          const leanSign = Math.sign(c.slideOffsetX) || Math.sign(tilt) || 1;
+          this._detachContainerToSlide(i, leanSign, ship);
+          continue;
+        }
+      } else {
+        // Settle gently back to locked slot center when balanced
+        c.slideVx = (c.slideVx || 0) * Math.pow(0.02, dt);
+        c.slideOffsetX = (c.slideOffsetX || 0) * Math.pow(0.04, dt);
+        if (Math.abs(c.slideOffsetX) < 0.05) c.slideOffsetX = 0;
+      }
     }
 
-    // Update sliding, falling & water-impact physics
+    // 2. Update sliding, bouncing, falling & water-impact physics
     this._updateFallingContainers(dt, ship, environment);
 
-    // Update drag tilt & live snap preview
+    // 3. Update drag tilt & live snap preview
     if (this.dragState) {
       const dx = this.dragState.pointerX - this.dragState.prevPointerX;
       this.dragState.prevPointerX = this.dragState.pointerX;
@@ -629,60 +728,128 @@ export class CargoContainerSystem {
     }
   }
 
+  _detachContainerToSlide(index, leanSign, ship) {
+    const [c] = this.deckContainers.splice(index, 1);
+    const rect = this.getContainerLocalRect(c);
+    const lx = rect.x + (c.slideOffsetX || 0);
+    const ly = rect.y + (c.animYOffset || 0);
+
+    const breakWorld = this.shipLocalToWorld(lx + rect.w * 0.5, ly + rect.h, ship);
+    this._emitPlaceBurst(breakWorld.x, breakWorld.y, '#fb7185', c.span);
+
+    this.sound.playSlideBreak();
+    this._notify(`UNSTABLE ${c.label} SLIDING! CLICK TO RESCUE!`, true);
+
+    this.fallingContainers.push({
+      uid: c.uid,
+      label: c.label,
+      color: c.color,
+      weight: c.weight,
+      span: c.span,
+      width: rect.w,
+      height: rect.h,
+      phase: 'sliding',
+      localX: lx,
+      localY: ly,
+      localVx: (c.slideVx || 0) + leanSign * 36,
+      localVy: 0,
+      worldX: breakWorld.x,
+      worldY: breakWorld.y,
+      worldVx: 0,
+      worldVy: 0,
+      angle: ship.getTotalTilt(),
+      angularVel: leanSign * 1.4,
+      alpha: 1,
+      sinkTimer: 0,
+      leanSign,
+    });
+  }
+
   _updateFallingContainers(dt, ship, environment) {
     const horizonY = window.innerHeight * 0.55;
+    const deckLeftEdge = -126;
+    const deckRightEdge = 134;
 
     for (let i = this.fallingContainers.length - 1; i >= 0; i--) {
       const f = this.fallingContainers[i];
 
       if (f.phase === 'sliding') {
-        // Slide along the tilted ship deck slope
-        const slideAccel = Math.sin(ship.getTotalTilt()) * 460 + f.leanSign * 65;
+        // Slide along tilted deck slope + vertical gravity
+        const slideAccel = Math.sin(ship.getTotalTilt()) * 420 + f.leanSign * 38;
         f.localVx += slideAccel * dt;
+        f.localVy = (f.localVy || 0) + 520 * dt;
         f.localX += f.localVx * dt;
+        f.localY += f.localVy * dt;
 
-        // Collision detection against remaining stacked deck containers
-        let hitObstacle = false;
+        // Find supporting surface Y underneath container (deck floor or lower stacked containers)
+        const onDeckSpan = f.localX + f.width > deckLeftEdge && f.localX < deckRightEdge;
+        if (onDeckSpan) {
+          let supportY = DECK_GRID.deckY;
+          for (const other of this.deckContainers) {
+            const oRect = this.getContainerLocalRect(other);
+            const ox = oRect.x + (other.slideOffsetX || 0);
+            const overlapX = f.localX + f.width > ox + 3 && f.localX < ox + oRect.w - 3;
+            // Only collide as floor support if sliding container is above or near top of 'other'
+            if (overlapX && f.localY + f.height - f.localVy * dt <= oRect.y + 5) {
+              supportY = Math.min(supportY, oRect.y);
+            }
+          }
+
+          // Ship deck / lower-container vertical bounce collision
+          if (f.localY + f.height >= supportY && f.localVy >= 0) {
+            f.localY = supportY - f.height;
+            if (f.localVy > 65) {
+              f.localVy = -f.localVy * 0.34;
+              f.localVx *= 0.88;
+              this.sound.playSnap(1);
+              const hitPt = this.shipLocalToWorld(f.localX + f.width * 0.5, supportY, ship);
+              this._emitPlaceBurst(hitPt.x, hitPt.y, '#fbbf24', 1);
+            } else {
+              f.localVy = 0;
+              f.localVx *= Math.pow(0.68, dt); // Deck friction
+            }
+          }
+        }
+
+        // Horizontal container-to-container collision & bounce on the same level
         for (const other of this.deckContainers) {
           const oRect = this.getContainerLocalRect(other);
-          const overlapY = f.localY + f.height > oRect.y + 3 && f.localY < oRect.y + oRect.h - 3;
-          const overlapX = f.localX + f.width > oRect.x && f.localX < oRect.x + oRect.w;
+          const ox = oRect.x + (other.slideOffsetX || 0);
+          const oy = oRect.y + (other.animYOffset || 0);
+          const overlapY = f.localY + f.height > oy + 4 && f.localY < oy + oRect.h - 4;
+          const overlapX = f.localX + f.width > ox && f.localX < ox + oRect.w;
           if (overlapX && overlapY) {
-            hitObstacle = true;
-            other.shakeTimer = 0.25;
+            const pushLeft = f.localX + f.width * 0.5 < ox + oRect.w * 0.5;
+            if (pushLeft) {
+              f.localX = ox - f.width;
+            } else {
+              f.localX = ox + oRect.w;
+            }
+            const impactVx = f.localVx;
+            f.localVx = -impactVx * 0.46;
+            f.localVy = -58;
+            other.shakeTimer = 0.3;
+            other.slideVx = (other.slideVx || 0) + impactVx * 0.32;
             this.sound.playSnap(1);
             const hitWorld = this.shipLocalToWorld(f.localX + f.width * 0.5, f.localY + f.height * 0.5, ship);
             this._emitPlaceBurst(hitWorld.x, hitWorld.y, '#fbbf24', 1);
-
-            // Launch off obstacle toward the water
-            f.phase = 'falling';
-            f.worldX = hitWorld.x;
-            f.worldY = hitWorld.y;
-            const dirSign = ship.visualFacing >= 0 ? 1 : -1;
-            f.worldVx = ship.vx + f.localVx * 0.55 * dirSign;
-            f.worldVy = -68;
-            f.angle = ship.getTotalTilt();
-            f.angularVel = f.leanSign * dirSign * 3.2;
             break;
           }
         }
 
-        if (hitObstacle) continue;
-
-        // Check if container has slid clear of the ship hull or dropped off its stack edge
-        const pastStern = f.localX + f.width < -128;
-        const pastBow = f.localX > 138;
-        const aboveDeck = f.localY + f.height < DECK_GRID.deckY - 2;
-        if (pastStern || pastBow || aboveDeck) {
+        // Transition to airborne falling once clear of ship deck edges
+        const pastStern = f.localX + f.width < deckLeftEdge;
+        const pastBow = f.localX > deckRightEdge;
+        if (pastStern || pastBow || f.localY > DECK_GRID.deckY + 12) {
           const worldPt = this.shipLocalToWorld(f.localX + f.width * 0.5, f.localY + f.height * 0.5, ship);
           f.phase = 'falling';
           f.worldX = worldPt.x;
           f.worldY = worldPt.y;
           const dirSign = ship.visualFacing >= 0 ? 1 : -1;
           f.worldVx = ship.vx + f.localVx * dirSign;
-          f.worldVy = Math.abs(f.localVx) * 0.25;
+          f.worldVy = f.localVy + Math.abs(f.localVx) * 0.25;
           f.angle = ship.getTotalTilt();
-          f.angularVel = f.leanSign * dirSign * 2.4;
+          f.angularVel = (f.localVx >= 0 ? 1 : -1) * dirSign * 2.6;
         }
       } else if (f.phase === 'falling') {
         f.worldVy += 560 * dt;
@@ -775,19 +942,50 @@ export class CargoContainerSystem {
       const instabilityTremor =
         this.instabilityRatio > 0 ? Math.sin(nowSec * 38 + c.uid * 2.1) * this.instabilityRatio * (1 + c.tier * 0.45) * 1.4 : 0;
       const shakeX = clickShake + instabilityTremor;
+      const drawX = rect.x + (c.slideOffsetX || 0) + shakeX;
+      const drawY = rect.y + c.animYOffset;
       const pulseScale = 1 + c.scalePulse * 0.08;
 
       ctx.save();
-      ctx.translate(rect.x + rect.w * 0.5 + shakeX, rect.y + rect.h * 0.5 + c.animYOffset);
+      ctx.translate(drawX + rect.w * 0.5, drawY + rect.h * 0.5);
       ctx.scale(pulseScale, pulseScale);
       this._drawContainerSprite(ctx, -rect.w * 0.5, -rect.h * 0.5, rect.w, rect.h, c.color, c.label, dir);
+
+      // Edge & instability warning aura on shifting/outer-bay containers
+      const atOuterBay = c.slot === 0 || c.slot + c.span >= DECK_GRID.slots;
+      const shifting = Math.abs(c.slideOffsetX || 0) > 3.5;
+      if ((shifting || (atOuterBay && this.instabilityRatio > 0.35)) && !this.hasContainerAbove(c)) {
+        const pulse = 0.5 + 0.5 * Math.sin(nowSec * 12);
+        ctx.strokeStyle = `rgba(251, 191, 36, ${0.45 + pulse * 0.5})`;
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(-rect.w * 0.5 - 2, -rect.h * 0.5 - 2, rect.w + 4, rect.h + 4);
+      }
       ctx.restore();
     }
 
-    // Render containers currently sliding across the ship deck
+    // Render containers currently sliding across the ship deck with strong EDGE DANGER visuals
     for (const f of this.fallingContainers) {
       if (f.phase !== 'sliding') continue;
+      const pulse = 0.5 + 0.5 * Math.sin(nowSec * 16);
+      const nearSternEdge = f.localX < -72;
+      const nearBowEdge = f.localX + f.width > 82;
+
+      ctx.save();
       this._drawContainerSprite(ctx, f.localX, f.localY, f.width, f.height, f.color, f.label, dir);
+
+      // Pulsing hazard danger border
+      ctx.strokeStyle = nearSternEdge || nearBowEdge ? `rgba(244, 63, 94, ${0.65 + pulse * 0.35})` : '#fbbf24';
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(f.localX - 2, f.localY - 2, f.width + 4, f.height + 4);
+
+      // Flashing EDGE / RESCUE warning label above sliding container
+      ctx.translate(f.localX + f.width * 0.5, f.localY - 7);
+      if (dir < 0) ctx.scale(-1, 1);
+      ctx.fillStyle = nearSternEdge || nearBowEdge ? `rgba(251, 113, 133, ${0.7 + pulse * 0.3})` : '#fde047';
+      ctx.font = '700 8px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(nearSternEdge || nearBowEdge ? '⚠ EDGE! GRAB!' : '⚠ SLIDING!', 0, 0);
+      ctx.restore();
     }
 
     // Render live snap preview ghost on the deck

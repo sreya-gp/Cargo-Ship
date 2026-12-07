@@ -30,7 +30,8 @@ export class StabilitySystem {
     let totalWeight = 0;
 
     for (const c of deckContainers) {
-      const centerSlot = c.slot + (c.span - 1) * 0.5;
+      const slideSlots = (c.slideOffsetX || 0) / DECK_GRID.slotWidth;
+      const centerSlot = c.slot + (c.span - 1) * 0.5 + slideSlots;
       const leverArm = centerSlot - deckCenter; // negative = stern/left, positive = bow/right
       const tierAmplifier = 1 + c.tier * 0.35;
 
