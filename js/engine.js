@@ -11,10 +11,10 @@ export class InputController {
   constructor(touchRoot) {
     this.keys = new Set();
     this.justPressed = new Set();
-    this.touchDir = 0;
+    this.touchActions = new Set();
 
     window.addEventListener('keydown', (e) => {
-      if (['ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
       if (!this.keys.has(e.code)) {
@@ -30,20 +30,20 @@ export class InputController {
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.justPressed.clear();
-      this.touchDir = 0;
+      this.touchActions.clear();
     });
 
     if (touchRoot) {
-      touchRoot.querySelectorAll('[data-dir]').forEach((btn) => {
-        const dir = Number(btn.dataset.dir);
+      touchRoot.querySelectorAll('[data-action]').forEach((btn) => {
+        const action = btn.dataset.action;
         const down = (e) => {
           e.preventDefault();
-          this.touchDir = dir;
+          this.touchActions.add(action);
           btn.classList.add('active');
         };
         const up = (e) => {
           e.preventDefault();
-          if (this.touchDir === dir) this.touchDir = 0;
+          this.touchActions.delete(action);
           btn.classList.remove('active');
         };
         btn.addEventListener('pointerdown', down);
@@ -54,11 +54,30 @@ export class InputController {
     }
   }
 
-  getSailAxis() {
-    const right = this.keys.has('KeyD') || this.keys.has('ArrowRight');
-    const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
-    const keyAxis = (right ? 1 : 0) - (left ? 1 : 0);
-    return keyAxis !== 0 ? keyAxis : this.touchDir;
+  getControls() {
+    const right =
+      this.keys.has('KeyD') ||
+      this.keys.has('ArrowRight') ||
+      this.touchActions.has('right');
+    const left =
+      this.keys.has('KeyA') ||
+      this.keys.has('ArrowLeft') ||
+      this.touchActions.has('left');
+    const down =
+      this.keys.has('KeyS') ||
+      this.keys.has('ArrowDown') ||
+      this.touchActions.has('down');
+    const up =
+      this.keys.has('KeyW') ||
+      this.keys.has('ArrowUp') ||
+      this.touchActions.has('up');
+    const brake = this.keys.has('Space') || this.touchActions.has('brake');
+
+    return {
+      steerX: (right ? 1 : 0) - (left ? 1 : 0),
+      steerY: (down ? 1 : 0) - (up ? 1 : 0),
+      brake,
+    };
   }
 
   wasPressed(code) {
@@ -89,6 +108,7 @@ export class GameEngine {
 
     this.state = GameState.PLAYING;
     this.autoCruise = true;
+    this.forceTouchBar = false;
     this.showTelemetry = false;
     this.hudHidden = false;
 
@@ -107,6 +127,7 @@ export class GameEngine {
     this.hudFooter = document.getElementById('hud-footer');
     this.touchBar = document.getElementById('touch-bar');
     this.hudSpeed = document.getElementById('hud-speed');
+    this.hudHeading = document.getElementById('hud-heading');
     this.hudZone = document.getElementById('hud-zone');
     this.hudDistance = document.getElementById('hud-distance');
     this.hudRouteFill = document.getElementById('hud-route-fill');
@@ -116,6 +137,7 @@ export class GameEngine {
     this.telemetryCulled = document.getElementById('telemetry-culled');
     this.pauseOverlay = document.getElementById('pause-overlay');
     this.btnCruise = document.getElementById('btn-cruise');
+    this.btnTouchToggle = document.getElementById('btn-touch-toggle');
     this.btnPause = document.getElementById('btn-pause');
     this.btnTelemetry = document.getElementById('btn-telemetry');
   }
@@ -128,6 +150,7 @@ export class GameEngine {
     this.camera.snapTo(this.ship.x);
 
     this.btnCruise.addEventListener('click', () => this._toggleCruise());
+    this.btnTouchToggle.addEventListener('click', () => this._toggleTouchBar());
     this.btnPause.addEventListener('click', () => this._togglePause());
     document.getElementById('btn-resume').addEventListener('click', () => this._togglePause());
     this.btnTelemetry.addEventListener('click', () => this._toggleTelemetry());
@@ -139,7 +162,15 @@ export class GameEngine {
   _handleResize() {
     const { width, height } = this.renderer.resize();
     this.camera.setViewport(width, height);
-    this.touchBar.classList.toggle('hidden', !this.input.isTouchCapable() || this.hudHidden);
+    const showTouch = (this.input.isTouchCapable() || this.forceTouchBar) && !this.hudHidden;
+    this.touchBar.classList.toggle('hidden', !showTouch);
+  }
+
+  _toggleTouchBar() {
+    this.forceTouchBar = !this.forceTouchBar;
+    this.btnTouchToggle.classList.toggle('active', this.forceTouchBar);
+    const showTouch = (this.input.isTouchCapable() || this.forceTouchBar) && !this.hudHidden;
+    this.touchBar.classList.toggle('hidden', !showTouch);
   }
 
   _toggleCruise() {
@@ -164,7 +195,8 @@ export class GameEngine {
     this.hudHidden = !this.hudHidden;
     this.hudBar.classList.toggle('hidden', this.hudHidden);
     this.hudFooter.classList.toggle('hidden', this.hudHidden);
-    this.touchBar.classList.toggle('hidden', this.hudHidden || !this.input.isTouchCapable());
+    const showTouch = (this.input.isTouchCapable() || this.forceTouchBar) && !this.hudHidden;
+    this.touchBar.classList.toggle('hidden', !showTouch);
   }
 
   _loop(timestamp) {
@@ -195,24 +227,31 @@ export class GameEngine {
     if (this.input.wasPressed('KeyH')) {
       this._toggleHUD();
     }
+    if (this.input.wasPressed('KeyT')) {
+      this._toggleTouchBar();
+    }
     if (this.input.wasPressed('F3')) {
       this._toggleTelemetry();
     }
   }
 
   _update(dt) {
-    const manualAxis = this.input.getSailAxis();
-    if (manualAxis !== 0 && this.autoCruise) {
-      // Allow seamless manual takeover when pressing sail keys
+    const controls = this.input.getControls();
+    const hasManualInput = controls.steerX !== 0 || controls.steerY !== 0 || controls.brake;
+
+    if (hasManualInput && this.autoCruise) {
+      // Allow seamless manual takeover when pressing WASD, Arrows, Space, or Touch
       this.autoCruise = false;
       this.btnCruise.textContent = 'AUTO-CRUISE: OFF';
       this.btnCruise.classList.remove('active');
     }
 
-    const throttle = this.autoCruise ? 0.62 : manualAxis;
+    const activeControls = this.autoCruise
+      ? { steerX: 0.62, steerY: 0, brake: false }
+      : controls;
 
     this.environment.update(dt, this.camera);
-    this.ship.update(dt, throttle, this.environment, this.particles);
+    this.ship.update(dt, activeControls, this.environment, this.particles);
 
     // Loop voyage gracefully in auto-cruise when reaching the far horizon
     if (this.autoCruise && this.ship.x > WORLD_CONFIG.width - 380) {
@@ -222,7 +261,7 @@ export class GameEngine {
     }
 
     this.particles.update(dt);
-    this.camera.update(this.ship.x, this.ship.vx, dt);
+    this.camera.update(this.ship.x, this.ship.vx, this.ship.visualFacing, dt);
 
     this._updateHUD();
   }
@@ -254,6 +293,12 @@ export class GameEngine {
   _updateHUD() {
     const knots = Math.abs(this.ship.vx * 0.14).toFixed(1);
     this.hudSpeed.textContent = `${knots} kts`;
+
+    if (this.ship.isTurning) {
+      this.hudHeading.textContent = 'TURNING';
+    } else {
+      this.hudHeading.textContent = this.ship.targetFacing >= 0 ? 'EASTBOUND' : 'WESTBOUND';
+    }
 
     const pct = Math.max(0, Math.min(100, (this.ship.x / WORLD_CONFIG.width) * 100));
     this.hudRouteFill.style.width = `${pct.toFixed(1)}%`;

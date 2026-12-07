@@ -1,13 +1,14 @@
 import { PALETTE, WORLD_CONFIG } from './config.js';
 
 /**
- * Pooled particle system for ship funnel smoke, bow spray, and stern propeller wake.
+ * Pooled particle system for ship funnel smoke, bow splash droplets, stern wake foam, and ripple rings.
  */
 export class ShipParticleSystem {
-  constructor(poolSize = 260) {
+  constructor(poolSize = 360) {
     this.pool = Array.from({ length: poolSize }, () => ({
       active: false,
       layer: 'back', // 'back' | 'front'
+      kind: 'circle', // 'circle' | 'ring'
       x: 0,
       y: 0,
       vx: 0,
@@ -44,6 +45,7 @@ export class ShipParticleSystem {
   _initSlot(p, opts) {
     p.active = true;
     p.layer = opts.layer ?? 'back';
+    p.kind = opts.kind ?? 'circle';
     p.x = opts.x;
     p.y = opts.y;
     p.vx = opts.vx ?? 0;
@@ -66,10 +68,11 @@ export class ShipParticleSystem {
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      if (p.layer === 'front') {
-        p.vy += 95 * dt; // Gravity on water spray droplets
+      if (p.layer === 'front' && p.kind === 'circle') {
+        p.vy += 110 * dt; // Gravity on bow splash droplets
       } else {
-        p.vx *= Math.pow(0.55, dt);
+        p.vx *= Math.pow(0.45, dt);
+        p.vy *= Math.pow(0.55, dt);
       }
     }
   }
@@ -87,7 +90,7 @@ export class ShipParticleSystem {
     for (const p of this.pool) {
       if (!p.active || p.layer !== targetLayer) continue;
       const sx = camera.worldToScreenX(p.x, 1.0);
-      if (sx < -40 || sx > renderer.width + 40) continue;
+      if (sx < -60 || sx > renderer.width + 60) continue;
 
       const t = p.age / p.lifetime;
       const r = p.size + (p.endSize - p.size) * t;
@@ -96,10 +99,18 @@ export class ShipParticleSystem {
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(sx, p.y, Math.max(0.8, r), 0, Math.PI * 2);
-      ctx.fill();
+      if (p.kind === 'ring') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(sx, p.y, Math.max(2, r), Math.max(1, r * 0.26), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(sx, p.y, Math.max(0.8, r), 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
       renderer.countDraw();
     }
@@ -107,25 +118,42 @@ export class ShipParticleSystem {
 }
 
 /**
- * Illustrated Hero Cargo Vessel MV G0269 with wave buoyancy, container stack, and animated machinery.
+ * Illustrated Hero Cargo Vessel MV G0269 with realistic acceleration, deceleration,
+ * smooth turning animations, wave bobbing, lane depth steering, and wake effects.
  */
 export class CargoShipEntity {
   constructor(startX = 620) {
     this.x = startX;
     this.y = 400;
-    this.vx = 68;
-    this.maxSpeed = 165;
-    this.accel = 135;
-    this.drag = 1.4;
+    this.vx = 55;
+    this.vy = 0;
+
+    // 2.5D sea channel depth (-1 = deeper channel, +1 = foreground)
+    this.laneOffset = 0;
+    this.scale = 1.0;
+
+    // Propulsion & hydrodynamic damping
+    this.maxSpeed = 210;
+    this.accel = 175;
+    this.waterDrag = 1.05;
+    this.brakeDrag = 4.2;
+    this.throttle = 0;
+
+    // Smooth turning & attitude animation
+    this.targetFacing = 1; // +1 eastbound, -1 westbound
+    this.visualFacing = 1; // Smoothly eases between -1 and +1
+    this.isTurning = false;
     this.pitch = 0;
+    this.turnHeel = 0;
+
     this.smokeTimer = 0;
     this.wakeTimer = 0;
+    this.turnSplashTimer = 0;
 
     this.deckContainers = this._buildDeckManifest();
   }
 
   _buildDeckManifest() {
-    // 5 columns x up to 3 tiers of colorful containers on the main deck
     const manifest = [];
     for (let col = 0; col < 5; col++) {
       const tiers = col === 2 ? 3 : col % 2 === 0 ? 3 : 2;
@@ -140,71 +168,169 @@ export class CargoShipEntity {
     return manifest;
   }
 
-  update(dt, throttle, environment, particles) {
-    // Smooth horizontal propulsion with water resistance
-    const targetAccel = throttle * this.accel;
-    this.vx += (targetAccel - this.vx * this.drag * 0.65) * dt;
+  /**
+   * @param {number} dt
+   * @param {{ steerX: number, steerY: number, brake: boolean }} controls
+   * @param {object} environment
+   * @param {ShipParticleSystem} particles
+   */
+  update(dt, controls, environment, particles) {
+    const { steerX, steerY, brake } = controls;
+
+    // 1. Update heading target & smooth turning interpolation
+    if (steerX !== 0 && !brake) {
+      this.targetFacing = steerX > 0 ? 1 : -1;
+    } else if (Math.abs(this.vx) > 18 && Math.sign(this.vx) !== this.targetFacing && steerX === 0) {
+      this.targetFacing = Math.sign(this.vx);
+    }
+
+    const facingDiff = this.targetFacing - this.visualFacing;
+    this.isTurning = Math.abs(facingDiff) > 0.06;
+    if (Math.abs(facingDiff) > 0.002) {
+      const turnRate = 3.2;
+      const step = Math.sign(facingDiff) * Math.min(Math.abs(facingDiff), turnRate * dt);
+      this.visualFacing += step;
+    } else {
+      this.visualFacing = this.targetFacing;
+    }
+
+    // Smooth throttle ramp for weighty cargo-ship feel
+    const targetThrottle = brake ? 0 : steerX;
+    const throttleRate = targetThrottle === 0 ? 2.6 : 3.4;
+    this.throttle += (targetThrottle - this.throttle) * Math.min(1, throttleRate * dt);
+    if (Math.abs(this.throttle) < 0.01 && targetThrottle === 0) {
+      this.throttle = 0;
+    }
+
+    // 2. Horizontal acceleration & hydrodynamic drag / braking
+    const dragFactor = brake ? this.brakeDrag : this.waterDrag;
+    const turnSlowdown = this.isTurning ? 0.55 : 1.0;
+    const thrust = this.throttle * this.accel * turnSlowdown;
+    // Combine linear & quadratic hydrodynamic drag for realistic coasting
+    const dragForce = -this.vx * dragFactor - this.vx * Math.abs(this.vx) * 0.0025;
+    this.vx += (thrust + dragForce) * dt;
+
+    if (Math.abs(this.vx) < 0.6 && steerX === 0) {
+      this.vx = 0;
+    }
     if (Math.abs(this.vx) > this.maxSpeed) {
       this.vx = Math.sign(this.vx) * this.maxSpeed;
     }
 
     this.x += this.vx * dt;
-    this.x = Math.max(220, Math.min(WORLD_CONFIG.width - 240, this.x));
+    this.x = Math.max(210, Math.min(WORLD_CONFIG.width - 220, this.x));
 
-    // Match wave buoyancy & pitch smoothly
-    const targetPitch = environment.getWaveSlope(this.x) * 0.65 - (this.vx / this.maxSpeed) * 0.018;
-    this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 6);
+    // 3. Smooth vertical sea-lane steering (W/S or Up/Down)
+    const targetVy = steerY * 0.95;
+    this.vy += (targetVy - this.vy) * Math.min(1, 5.2 * dt);
+    this.laneOffset = Math.max(-1, Math.min(1, this.laneOffset + this.vy * dt));
+    this.scale = 0.92 + (this.laneOffset + 1) * 0.08; // 0.92 (farther) -> 1.08 (nearer)
+
+    // 4. Wave bobbing, pitch, and turning heel animation
+    const waveHeight = environment.getWaveHeight(this.x);
+    const waveSlope = environment.getWaveSlope(this.x);
+    const speedRatio = Math.min(1, Math.abs(this.vx) / this.maxSpeed);
+
+    const bowLift = -(this.vx / this.maxSpeed) * 0.024;
+    const turnBob = this.isTurning ? Math.sin(environment.time * 7) * 0.018 : 0;
+    const targetPitch = waveSlope * 0.72 + bowLift + steerY * 0.02 + turnBob;
+    this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 6.5);
+
+    const targetHeel = this.isTurning ? Math.sin((1 - Math.abs(this.visualFacing)) * Math.PI) * 0.06 : 0;
+    this.turnHeel += (targetHeel - this.turnHeel) * Math.min(1, dt * 7);
 
     const horizonY = window.innerHeight * WORLD_CONFIG.horizonRatio;
-    this.y = horizonY + 42 + environment.getWaveHeight(this.x) * 0.85;
+    const lanePixelOffset = this.laneOffset * 26;
+    this.y = horizonY + 42 + lanePixelOffset + waveHeight * 0.9;
 
-    // Emit funnel smoke & stern/bow spray
+    // 5. Funnel smoke, propeller wake, bow spray, and turning ripples
+    this._emitParticles(dt, speedRatio, brake, environment.time, particles);
+  }
+
+  _emitParticles(dt, speedRatio, brake, time, particles) {
+    const dir = this.visualFacing >= 0 ? 1 : -1;
+    const widthScale = Math.max(0.32, Math.abs(this.visualFacing)) * this.scale;
+
+    // Funnel exhaust smoke
     this.smokeTimer += dt;
-    if (this.smokeTimer >= 0.14) {
+    const smokeInterval = 0.16 - speedRatio * 0.07;
+    if (this.smokeTimer >= smokeInterval) {
       this.smokeTimer = 0;
       particles.spawn({
         layer: 'back',
-        x: this.x - 102,
-        y: this.y - 84,
-        vx: -26 - Math.abs(this.vx) * 0.25 + (Math.random() - 0.5) * 10,
+        kind: 'circle',
+        x: this.x - dir * 102 * widthScale,
+        y: this.y - 84 * this.scale,
+        vx: -this.vx * 0.25 - dir * 18 + (Math.random() - 0.5) * 10,
         vy: -20 - Math.random() * 14,
-        size: 5,
-        endSize: 20,
-        lifetime: 1.9,
-        alpha: 0.36,
+        size: 4.5 * this.scale,
+        endSize: (16 + speedRatio * 10) * this.scale,
+        lifetime: 1.7,
+        alpha: 0.34,
         color: '#e2e8f0',
       });
     }
 
-    if (Math.abs(this.vx) > 22) {
+    // Bow splash & stern wake foam
+    if (speedRatio > 0.08 || brake) {
       this.wakeTimer += dt;
-      if (this.wakeTimer >= 0.06) {
+      const wakeInterval = Math.max(0.032, 0.095 - speedRatio * 0.06);
+      if (this.wakeTimer >= wakeInterval) {
         this.wakeTimer = 0;
-        const bowX = this.x + (this.vx >= 0 ? 142 : -142);
-        particles.spawn({
-          layer: 'front',
-          x: bowX,
-          y: this.y + 8,
-          vx: -this.vx * 0.2 + (Math.random() - 0.5) * 24,
-          vy: -32 - Math.random() * 28,
-          size: 3.5,
-          endSize: 1.5,
-          lifetime: 0.65,
-          alpha: 0.72,
-          color: '#e0f2fe',
-        });
+        const bowX = this.x + dir * 144 * widthScale;
+        const sternX = this.x - dir * 136 * widthScale;
 
+        // Bow splash droplets arcing off stem
+        if (speedRatio > 0.18 && !brake) {
+          particles.spawn({
+            layer: 'front',
+            kind: 'circle',
+            x: bowX,
+            y: this.y + 8 * this.scale,
+            vx: -this.vx * 0.18 + (Math.random() - 0.5) * 28,
+            vy: (-26 - speedRatio * 34) * (0.7 + Math.random() * 0.5),
+            size: (2.6 + speedRatio * 2.2) * this.scale,
+            endSize: 1.2,
+            lifetime: 0.55 + speedRatio * 0.25,
+            alpha: 0.78,
+            color: '#f0f9ff',
+          });
+        }
+
+        // Churning stern propeller wake
         particles.spawn({
           layer: 'back',
-          x: this.x - 138,
-          y: this.y + 12,
-          vx: -38 + (Math.random() - 0.5) * 14,
-          vy: (Math.random() - 0.5) * 6,
-          size: 6,
-          endSize: 18,
-          lifetime: 0.9,
-          alpha: 0.48,
+          kind: 'circle',
+          x: sternX,
+          y: this.y + (12 + Math.sin(time * 8) * 2) * this.scale,
+          vx: -dir * (30 + speedRatio * 48) + (Math.random() - 0.5) * 14,
+          vy: (Math.random() - 0.5) * 8,
+          size: (5 + speedRatio * 5) * this.scale,
+          endSize: (16 + speedRatio * 14) * this.scale,
+          lifetime: 0.85 + speedRatio * 0.4,
+          alpha: brake ? 0.65 : 0.48,
           color: '#bae6fd',
+        });
+      }
+    }
+
+    // Turning arc foam & expanding water ripples
+    if (this.isTurning || brake) {
+      this.turnSplashTimer += dt;
+      if (this.turnSplashTimer >= 0.12) {
+        this.turnSplashTimer = 0;
+        particles.spawn({
+          layer: 'back',
+          kind: 'ring',
+          x: this.x + (Math.random() - 0.5) * 60,
+          y: this.y + 16 * this.scale,
+          vx: 0,
+          vy: 0,
+          size: 18 * this.scale,
+          endSize: 78 * this.scale,
+          lifetime: 0.95,
+          alpha: 0.5,
+          color: '#e0f2fe',
         });
       }
     }
@@ -214,10 +340,20 @@ export class CargoShipEntity {
     const { ctx } = renderer;
     const sx = camera.worldToScreenX(this.x, 1.0);
     const sy = this.y + camera.swayY;
+    const speedRatio = Math.min(1, Math.abs(this.vx) / this.maxSpeed);
+
+    // Smooth horizontal foreshortening during turn animation (never collapses below 0.28)
+    const dir = this.visualFacing >= 0 ? 1 : -1;
+    const flipScaleX = dir * Math.max(0.28, Math.abs(this.visualFacing));
 
     ctx.save();
     ctx.translate(sx, sy);
-    ctx.rotate(this.pitch);
+
+    // Trailing wake ribbon behind stern in world-aligned waterline
+    this._drawWaterlineWake(ctx, dir, speedRatio, time);
+
+    ctx.scale(flipScaleX * this.scale, this.scale);
+    ctx.rotate(this.pitch + this.turnHeel);
 
     // 1. Stacked shipping containers on main deck
     const deckY = -12;
@@ -227,7 +363,6 @@ export class CargoShipEntity {
       ctx.fillStyle = box.color;
       ctx.fillRect(bx, by, 32, 13);
 
-      // Sunlit top highlight & vertical container ribs
       ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
       ctx.fillRect(bx, by, 32, 2.5);
       ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
@@ -236,20 +371,18 @@ export class CargoShipEntity {
       }
     }
 
-    // 2. Aft White Bridge Superstructure & Funnel
-    // Funnel
+    // 2. Aft Bridge Superstructure & Funnel
     ctx.fillStyle = '#f59e0b';
     ctx.fillRect(-108, -76, 16, 28);
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(-109, -82, 18, 7);
 
-    // Main accommodation tower
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(-124, -56, 46, 44);
     ctx.fillStyle = '#cbd5e1';
     ctx.fillRect(-128, -48, 54, 11);
 
-    // Bridge windows glowing in golden sunlight
+    // Bridge windows
     ctx.fillStyle = '#0284c7';
     ctx.fillRect(-122, -46, 42, 6);
     ctx.fillStyle = '#fef08a';
@@ -257,7 +390,7 @@ export class CargoShipEntity {
     ctx.fillRect(-104, -31, 8, 5);
     ctx.fillRect(-90, -31, 8, 5);
 
-    // Animated rotating radar dish on bridge roof
+    // Animated rotating radar dish
     const radarWidth = Math.max(2, Math.abs(Math.cos(time * 3.8)) * 18);
     ctx.strokeStyle = '#64748b';
     ctx.lineWidth = 2;
@@ -269,7 +402,7 @@ export class CargoShipEntity {
     ctx.fillStyle = '#e2e8f0';
     ctx.fillRect(-101 - radarWidth * 0.5, -75, radarWidth, 3.5);
 
-    // Foremast with blinking navigation strobe
+    // Foremast with blinking strobe
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
@@ -283,18 +416,17 @@ export class CargoShipEntity {
     ctx.arc(118, -50, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // 3. Main Cargo Ship Hull (steel upper hull + red anti-fouling lower hull + bulbous bow)
+    // 3. Main Hull & Bulbous Bow
     ctx.fillStyle = '#1e293b';
     ctx.beginPath();
     ctx.moveTo(-136, -14);
     ctx.lineTo(128, -16);
-    ctx.lineTo(156, -22); // Flared bow
+    ctx.lineTo(156, -22);
     ctx.lineTo(142, 8);
     ctx.lineTo(-132, 8);
     ctx.closePath();
     ctx.fill();
 
-    // Warm sunlit gunwale trim
     ctx.strokeStyle = '#fbbf24';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -303,7 +435,6 @@ export class CargoShipEntity {
     ctx.lineTo(156, -22);
     ctx.stroke();
 
-    // Anti-fouling crimson waterline + bulbous bow
     ctx.fillStyle = '#b91c1c';
     ctx.beginPath();
     ctx.moveTo(-132, 5);
@@ -313,15 +444,60 @@ export class CargoShipEntity {
     ctx.closePath();
     ctx.fill();
 
-    // Crisp white waterline stripe & MV G0269 hull lettering
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(-130, 3.5, 272, 2);
 
+    // Animated dynamic bow wave crest curling against the stem
+    if (speedRatio > 0.12) {
+      const crestH = 6 + speedRatio * 10 + Math.sin(time * 9) * 2;
+      ctx.fillStyle = `rgba(224, 242, 254, ${0.45 + speedRatio * 0.4})`;
+      ctx.beginPath();
+      ctx.moveTo(120, 12);
+      ctx.quadraticCurveTo(146, 10 - crestH, 158, 14);
+      ctx.lineTo(132, 18);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Keep G0269 hull lettering un-mirrored even when turned westbound
+    ctx.save();
+    ctx.translate(94, -3);
+    if (dir < 0) ctx.scale(-1, 1);
     ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
+    ctx.textAlign = 'center';
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText('G0269', 76, -3);
+    ctx.fillText('G0269', 0, 0);
+    ctx.restore();
 
     ctx.restore();
-    renderer.countDraw(8);
+    renderer.countDraw(9);
+  }
+
+  _drawWaterlineWake(ctx, dir, speedRatio, time) {
+    if (speedRatio < 0.05) return;
+    const length = (45 + speedRatio * 175) * this.scale;
+    const startX = -dir * 115 * Math.max(0.35, Math.abs(this.visualFacing)) * this.scale;
+    const endX = startX - dir * length;
+    const baseY = 12 * this.scale;
+
+    ctx.save();
+    const grad = ctx.createLinearGradient(startX, baseY, endX, baseY);
+    grad.addColorStop(0, `rgba(224, 242, 254, ${0.45 * speedRatio})`);
+    grad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 4 + speedRatio * 4;
+    ctx.lineCap = 'round';
+
+    ctx.beginPath();
+    ctx.moveTo(startX, baseY);
+    const segments = 6;
+    for (let i = 1; i <= segments; i++) {
+      const t = i / segments;
+      const wx = startX + (endX - startX) * t;
+      const wy = baseY + Math.sin(time * 8 - i * 1.1) * (2.5 + t * 3);
+      ctx.lineTo(wx, wy);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 }

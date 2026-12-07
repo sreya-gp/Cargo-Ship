@@ -22,6 +22,10 @@
           <span id="hud-speed" class="badge-value">12.4 kts</span>
         </div>
         <div class="hud-badge">
+          <span class="badge-label">HEADING</span>
+          <span id="hud-heading" class="badge-value">EASTBOUND</span>
+        </div>
+        <div class="hud-badge">
           <span class="badge-label">SECTOR</span>
           <span id="hud-zone" class="badge-value">INDUSTRIAL HARBOR</span>
         </div>
@@ -30,6 +34,9 @@
       <div class="hud-cluster hud-controls">
         <button id="btn-cruise" class="hud-btn active" type="button" title="Toggle Auto-Cruise / Manual Helm (C)">
           AUTO-CRUISE: ON
+        </button>
+        <button id="btn-touch-toggle" class="hud-btn" type="button" title="Show/Hide On-Screen Touch Controls (T)">
+          TOUCH
         </button>
         <button id="btn-pause" class="hud-btn" type="button" title="Pause / Resume (P)">
           PAUSE
@@ -54,17 +61,27 @@
       </div>
 
       <div class="controls-pill">
-        <span><kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> Sail</span>
-        <span><kbd>C</kbd> Auto-Cruise</span>
+        <span><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> Steer</span>
+        <span><kbd>Space</kbd> Brake</span>
+        <span><kbd>C</kbd> Cruise</span>
         <span><kbd>P</kbd> Pause</span>
-        <span><kbd>H</kbd> Hide HUD</span>
+        <span><kbd>H</kbd> HUD</span>
       </div>
     </footer>
 
-    <!-- Touch Navigation Bar (visible on touch/narrow screens) -->
-    <div id="touch-bar" class="touch-bar hidden" aria-label="Touch Sail Controls">
-      <button type="button" class="touch-btn" data-dir="-1" aria-label="Astern">◀ ASTERN</button>
-      <button type="button" class="touch-btn" data-dir="1" aria-label="Ahead">AHEAD ▶</button>
+    <!-- Responsive Mobile Touch Controls -->
+    <div id="touch-bar" class="touch-bar hidden" aria-label="Mobile Touch Ship Controls">
+      <div class="touch-group">
+        <button type="button" class="touch-btn" data-action="left" aria-label="Steer Left">◀</button>
+        <button type="button" class="touch-btn" data-action="right" aria-label="Steer Right">▶</button>
+      </div>
+      <div class="touch-group">
+        <button type="button" class="touch-btn touch-brake" data-action="brake" aria-label="Anchor Brake">BRAKE</button>
+        <div class="touch-vertical">
+          <button type="button" class="touch-btn touch-sm" data-action="up" aria-label="Steer Deeper Channel">▲</button>
+          <button type="button" class="touch-btn touch-sm" data-action="down" aria-label="Steer Closer Foreground">▼</button>
+        </div>
+      </div>
     </div>
 
     <!-- Performance & Parallax Telemetry Badge -->

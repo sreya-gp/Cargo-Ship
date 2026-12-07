@@ -26,10 +26,11 @@ export class Camera2D {
     this.x = Math.max(0, Math.min(WORLD_CONFIG.width - this.viewportWidth, desired));
   }
 
-  update(targetX, targetVx, dt) {
+  update(targetX, targetVx, visualFacing = 1, dt = 0.016) {
     this.swayClock += dt;
-    // Place ship slightly left of center with smooth velocity look-ahead
-    const desiredX = targetX - this.viewportWidth * 0.34 + targetVx * this.lookAheadFactor;
+    // Place ship comfortably off-center toward the direction it is facing + velocity look-ahead
+    const framingOffset = visualFacing >= 0 ? 0.34 : 0.66;
+    const desiredX = targetX - this.viewportWidth * framingOffset + targetVx * this.lookAheadFactor;
     const alpha = 1 - Math.exp(-this.smoothing * dt);
     this.x += (desiredX - this.x) * alpha;
     this.clampToWorld();
