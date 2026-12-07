@@ -16,6 +16,10 @@ export class EnvironmentSystem {
     this.cranes = [];
     this.containerStacks = [];
     this.buoys = [];
+    this.waveSplashes = [];
+    this.windTurbines = [];
+    this.harborTug = { x: 840, speed: 34, minX: 280, maxX: 2250, phase: 0 };
+    this.nearSeagulls = [];
     this.sunScreenRatioX = 0.66;
     this.waveScale = 1.0;
   }
@@ -32,6 +36,37 @@ export class EnvironmentSystem {
     this._initDistantShips();
     this._initHarborProps();
     this._initBuoys();
+    this._initAmbientSplashes();
+  }
+
+  _initAmbientSplashes() {
+    this.waveSplashes = Array.from({ length: 28 }, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      size: 2.5,
+      age: 0,
+      life: 0.6,
+    }));
+    this._splashSpawnTimer = 0;
+
+    this.windTurbines = [
+      { x: 480, height: 52, speed: 1.8, phase: 0.4 },
+      { x: 760, height: 58, speed: 2.1, phase: 1.9 },
+      { x: 1680, height: 54, speed: 1.9, phase: 3.1 },
+      { x: 2340, height: 60, speed: 2.2, phase: 0.8 },
+    ];
+
+    this.nearSeagulls = Array.from({ length: 6 }, (_, i) => ({
+      x: i * 420 + Math.random() * 140,
+      yRatio: 0.41 + (i % 3) * 0.045,
+      speed: 58 + Math.random() * 24,
+      scale: 0.95 + (i % 2) * 0.25,
+      flapSpeed: 6.2 + Math.random() * 1.8,
+      phase: Math.random() * Math.PI * 2,
+    }));
   }
 
   _initClouds() {
@@ -193,6 +228,50 @@ export class EnvironmentSystem {
       if (dShip.x > 3600) dShip.x = -240;
       if (dShip.x < -260) dShip.x = 3550;
     }
+
+    // Harbor tugboat patrolling the terminal channel
+    this.harborTug.x += this.harborTug.speed * dt;
+    if (this.harborTug.x > this.harborTug.maxX) {
+      this.harborTug.x = this.harborTug.maxX;
+      this.harborTug.speed = -Math.abs(this.harborTug.speed);
+    } else if (this.harborTug.x < this.harborTug.minX) {
+      this.harborTug.x = this.harborTug.minX;
+      this.harborTug.speed = Math.abs(this.harborTug.speed);
+    }
+
+    // Near low-flying seagulls
+    for (const ng of this.nearSeagulls) {
+      ng.x += ng.speed * dt;
+      if (ng.x > 2600) ng.x = -140;
+    }
+
+    // Ambient ocean crest splashes
+    this._splashSpawnTimer += dt;
+    if (this._splashSpawnTimer >= 0.14 / Math.max(0.8, this.waveScale)) {
+      this._splashSpawnTimer = 0;
+      const slot = this.waveSplashes.find((s) => !s.active);
+      if (slot) {
+        slot.active = true;
+        slot.x = Math.random(); // Normalized screen X 0..1
+        slot.y = 0;
+        slot.vx = (Math.random() - 0.5) * 42;
+        slot.vy = -34 - Math.random() * 38 * this.waveScale;
+        slot.size = 2 + Math.random() * 2.4;
+        slot.age = 0;
+        slot.life = 0.5 + Math.random() * 0.25;
+      }
+    }
+
+    for (const s of this.waveSplashes) {
+      if (!s.active) continue;
+      s.age += dt;
+      if (s.age >= s.life) {
+        s.active = false;
+        continue;
+      }
+      s.vy += 125 * dt;
+      s.y += s.vy * dt;
+    }
   }
 
   renderBackLayers(renderer, camera) {
@@ -209,21 +288,86 @@ export class EnvironmentSystem {
     this._renderOceanBackdropAndReflections(renderer, horizonY);
     this._renderLayer3DistantShips(renderer, camera, horizonY);
 
-    // LAYER 4 (0.62x): Industrial Harbor, Quay, Cranes, Lighthouse & Shipping Containers
+    // LAYER 4 (0.62x): Industrial Harbor, Quay, Cranes, Tugboat & Shipping Containers
     this._renderLayer4IndustrialHarbor(renderer, camera, horizonY);
 
-    // Mid-depth wave swell behind the hero G0269 ship (1.0x world scroll)
-    this._renderWaveBand(ctx, renderer, camera, horizonY + 24, {
-      parallax: PARALLAX_SPEEDS.waterMid * 0.85,
+    // Multi-layer Ocean Swell Bands behind the hero G0269 ship
+    this._renderWaveBand(ctx, renderer, camera, horizonY + 14, {
+      parallax: PARALLAX_SPEEDS.waterMid * 0.52,
+      fillTop: '#116d9c',
+      fillBottom: '#0b4f78',
+      crestColor: 'rgba(224, 242, 254, 0.25)',
+      ampScale: 0.44 * this.waveScale,
+      freqScale: 1.15,
+      speedScale: 0.65,
+      phaseOffset: 0.6,
+      bottomY: height,
+      whitecaps: false,
+    });
+
+    this._renderWaveBand(ctx, renderer, camera, horizonY + 26, {
+      parallax: PARALLAX_SPEEDS.waterMid * 0.78,
       fillTop: '#0d5b86',
       fillBottom: '#073c5c',
-      crestColor: 'rgba(186, 230, 253, 0.35)',
+      crestColor: 'rgba(186, 230, 253, 0.38)',
       ampScale: 0.72 * this.waveScale,
-      freqScale: 0.85,
-      speedScale: 0.8,
+      freqScale: 0.92,
+      speedScale: 0.85,
       phaseOffset: 1.4,
       bottomY: height,
+      whitecaps: true,
     });
+
+    this._renderWaveBand(ctx, renderer, camera, horizonY + 36, {
+      parallax: PARALLAX_SPEEDS.waterMid * 0.92,
+      fillTop: 'rgba(10, 74, 110, 0.9)',
+      fillBottom: '#063350',
+      crestColor: 'rgba(224, 242, 254, 0.44)',
+      ampScale: 0.86 * this.waveScale,
+      freqScale: 0.98,
+      speedScale: 0.94,
+      phaseOffset: 2.1,
+      bottomY: height,
+      whitecaps: true,
+    });
+  }
+
+  /**
+   * Renders a soft, wave-rippled water reflection beneath the hero G0269 ship.
+   */
+  renderShipReflection(renderer, camera, ship) {
+    const { ctx } = renderer;
+    const sx = camera.worldToScreenX(ship.x, 1.0);
+    const sy = ship.y + camera.swayY + 24 * ship.scale;
+    const dir = ship.visualFacing >= 0 ? 1 : -1;
+    const flipScaleX = dir * Math.max(0.28, Math.abs(ship.visualFacing));
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.scale(flipScaleX * ship.scale, -ship.scale * 0.46);
+    ctx.rotate(-ship.getTotalTilt() * 0.6);
+    ctx.globalAlpha = 0.2;
+
+    // Reflected hull & crimson waterline
+    ctx.fillStyle = '#031322';
+    ctx.fillRect(-132, -8, 276, 24);
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillRect(-130, 6, 270, 10);
+
+    // Reflected bridge silhouette
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(-124, -52, 46, 40);
+
+    // Horizontal water ripple shimmer slices across the reflection
+    ctx.globalAlpha = 0.14;
+    ctx.fillStyle = '#7dd3fc';
+    for (let i = 0; i < 4; i++) {
+      const rx = Math.sin(this.time * 4 + i * 1.6) * 14;
+      ctx.fillRect(-120 + rx, -12 - i * 11, 240, 2.5);
+    }
+
+    ctx.restore();
+    renderer.countDraw(2);
   }
 
   renderForegroundLayer(renderer, camera) {
@@ -235,12 +379,13 @@ export class EnvironmentSystem {
       parallax: PARALLAX_SPEEDS.waterMid,
       fillTop: 'rgba(12, 86, 126, 0.86)',
       fillBottom: PALETTE.oceanDeep,
-      crestColor: 'rgba(224, 242, 254, 0.55)',
+      crestColor: 'rgba(224, 242, 254, 0.62)',
       ampScale: 1.0 * this.waveScale,
       freqScale: 1.0,
       speedScale: 1.0,
       phaseOffset: 0,
       bottomY: height,
+      whitecaps: true,
     });
 
     // Bobbing channel buoys
@@ -251,13 +396,18 @@ export class EnvironmentSystem {
       parallax: PARALLAX_SPEEDS.waterForeground,
       fillTop: 'rgba(7, 53, 83, 0.92)',
       fillBottom: '#031d30',
-      crestColor: 'rgba(255, 237, 213, 0.32)',
+      crestColor: 'rgba(255, 237, 213, 0.36)',
       ampScale: 1.32 * this.waveScale,
       freqScale: 0.76,
       speedScale: 1.25,
       phaseOffset: 2.8,
       bottomY: height,
+      whitecaps: true,
     });
+
+    // Ambient ocean crest splashes & low-skimming seagulls
+    this._renderAmbientSplashes(renderer, horizonY);
+    this._renderNearSeagulls(renderer, camera);
 
     // Subtle foreground sunlight haze wash
     this._renderSunHazeOverlay(renderer, horizonY);
@@ -490,6 +640,35 @@ export class EnvironmentSystem {
     ctx.restore();
     renderer.countDraw(2);
 
+    // Spinning wind turbines along the coastal ridge
+    for (const turb of this.windTurbines) {
+      if (!camera.isVisible(turb.x, 40, parallax)) continue;
+      const tx = camera.worldToScreenX(turb.x, parallax);
+      const baseTY = horizonY - 38;
+      const hubY = baseTY - turb.height;
+
+      ctx.save();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(tx, baseTY);
+      ctx.lineTo(tx, hubY);
+      ctx.stroke();
+
+      ctx.translate(tx, hubY);
+      ctx.rotate(this.time * turb.speed + turb.phase);
+      ctx.lineWidth = 2;
+      for (let b = 0; b < 3; b++) {
+        ctx.rotate((Math.PI * 2) / 3);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -18);
+        ctx.stroke();
+      }
+      ctx.restore();
+      renderer.countDraw();
+    }
+
     // Animated sunlight atmospheric fog wisps drifting along the mountain base
     const fogWrap = 3200;
     for (const fog of this.fogBands) {
@@ -688,6 +867,40 @@ export class EnvironmentSystem {
       this._drawPortCrane(ctx, cx, dockBaseY - 14, crane);
       renderer.countDraw(2);
     }
+
+    // Patrolling harbor tugboat near terminal
+    if (camera.isVisible(this.harborTug.x, 80, p)) {
+      const tugX = camera.worldToScreenX(this.harborTug.x, p);
+      const tugY = dockBaseY + 12 + Math.sin(this.time * 2.3) * 2;
+      const dir = this.harborTug.speed >= 0 ? 1 : -1;
+      ctx.save();
+      ctx.translate(tugX, tugY);
+      ctx.scale(dir, 1);
+
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.moveTo(-24, 0);
+      ctx.lineTo(20, 0);
+      ctx.lineTo(26, -7);
+      ctx.lineTo(-22, -7);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-10, -16, 16, 9);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(-13, -21, 5, 5);
+
+      // Tiny tug wake
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.5)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-24, -1);
+      ctx.lineTo(-42 - Math.sin(this.time * 6) * 5, 2);
+      ctx.stroke();
+      ctx.restore();
+      renderer.countDraw();
+    }
   }
 
   _drawPortCrane(ctx, x, baseY, crane) {
@@ -765,29 +978,32 @@ export class EnvironmentSystem {
 
   _renderWaveBand(ctx, renderer, camera, baseY, opts) {
     const { width } = renderer;
-    const step = 22;
+    const step = 20;
     const camOffset = camera.x * opts.parallax;
 
     const grad = ctx.createLinearGradient(0, baseY - 14, 0, opts.bottomY);
     grad.addColorStop(0, opts.fillTop);
     grad.addColorStop(1, opts.fillBottom);
 
+    // Sample wave vertices once per band for fill, crest stroke, and whitecaps
+    const points = [];
+    for (let sx = 0; sx <= width + step; sx += step) {
+      const worldSample = sx + camOffset;
+      const waveVal =
+        (Math.sin(worldSample * 0.011 * opts.freqScale + this.time * 1.9 * opts.speedScale + opts.phaseOffset) * 8.5 +
+          Math.cos(worldSample * 0.023 * opts.freqScale - this.time * 1.35 * opts.speedScale) * 4.2 +
+          Math.sin(worldSample * 0.041 * opts.freqScale + this.time * 2.7 * opts.speedScale) * 2.1) *
+        opts.ampScale;
+      points.push({ sx, wy: baseY + waveVal, waveVal });
+    }
+
     ctx.save();
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.moveTo(0, opts.bottomY);
-
-    for (let sx = 0; sx <= width + step; sx += step) {
-      const worldSample = sx + camOffset;
-      const wy =
-        baseY +
-        (Math.sin(worldSample * 0.011 * opts.freqScale + this.time * 1.9 * opts.speedScale + opts.phaseOffset) * 8.5 +
-          Math.cos(worldSample * 0.023 * opts.freqScale - this.time * 1.35 * opts.speedScale) * 4.2 +
-          Math.sin(worldSample * 0.041 * opts.freqScale + this.time * 2.7 * opts.speedScale) * 2.1) *
-          opts.ampScale;
-      ctx.lineTo(sx, wy);
+    for (const pt of points) {
+      ctx.lineTo(pt.sx, pt.wy);
     }
-
     ctx.lineTo(width + step, opts.bottomY);
     ctx.closePath();
     ctx.fill();
@@ -796,20 +1012,78 @@ export class EnvironmentSystem {
     ctx.strokeStyle = opts.crestColor;
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    for (let sx = 0; sx <= width + step; sx += step) {
-      const worldSample = sx + camOffset;
-      const wy =
-        baseY +
-        (Math.sin(worldSample * 0.011 * opts.freqScale + this.time * 1.9 * opts.speedScale + opts.phaseOffset) * 8.5 +
-          Math.cos(worldSample * 0.023 * opts.freqScale - this.time * 1.35 * opts.speedScale) * 4.2 +
-          Math.sin(worldSample * 0.041 * opts.freqScale + this.time * 2.7 * opts.speedScale) * 2.1) *
-          opts.ampScale;
-      if (sx === 0) ctx.moveTo(sx, wy);
-      else ctx.lineTo(sx, wy);
+    for (let i = 0; i < points.length; i++) {
+      if (i === 0) ctx.moveTo(points[i].sx, points[i].wy);
+      else ctx.lineTo(points[i].sx, points[i].wy);
     }
     ctx.stroke();
+
+    // Whitecap foam caps on steep wave peaks
+    if (opts.whitecaps) {
+      const threshold = 7.2 * opts.ampScale;
+      ctx.fillStyle = 'rgba(240, 249, 255, 0.55)';
+      for (let i = 1; i < points.length - 1; i++) {
+        const pt = points[i];
+        if (pt.waveVal < -threshold) {
+          ctx.beginPath();
+          ctx.ellipse(pt.sx, pt.wy + 1.5, 11, 2.4, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    ctx.restore();
+    renderer.countDraw(opts.whitecaps ? 3 : 2);
+  }
+
+  _renderAmbientSplashes(renderer, horizonY) {
+    const { ctx, width } = renderer;
+    ctx.save();
+    for (const s of this.waveSplashes) {
+      if (!s.active) continue;
+      const sx = s.x * width;
+      const baseWaterY = horizonY + 86 + Math.sin(sx * 0.015 + this.time * 2.1) * 9 * this.waveScale;
+      const alpha = Math.max(0, 1 - s.age / s.life) * 0.65;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#e0f2fe';
+      ctx.beginPath();
+      ctx.arc(sx + s.vx * s.age, baseWaterY + s.y, s.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
     renderer.countDraw(2);
+  }
+
+  _renderNearSeagulls(renderer, camera) {
+    const { ctx, width, height } = renderer;
+    const wrap = 2600;
+    ctx.save();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.85;
+
+    for (const ng of this.nearSeagulls) {
+      let gx = (ng.x - camera.x * 0.35) % wrap;
+      if (gx < -100) gx += wrap;
+      if (gx > width + 100) continue;
+
+      const gy = height * ng.yRatio + Math.sin(this.time * 2.1 + ng.phase) * 9;
+      const span = 17 * ng.scale;
+      // Alternating wing flaps and smooth coastal glides
+      const flapCycle = Math.sin(this.time * 0.9 + ng.phase) > -0.35;
+      const flap = flapCycle
+        ? Math.sin(this.time * ng.flapSpeed + ng.phase) * 7.5 * ng.scale
+        : 2.5 * ng.scale;
+
+      ctx.lineWidth = 2.2 * ng.scale;
+      ctx.beginPath();
+      ctx.moveTo(gx - span, gy - flap);
+      ctx.quadraticCurveTo(gx - span * 0.45, gy - Math.abs(flap) * 0.5 - 3, gx, gy);
+      ctx.quadraticCurveTo(gx + span * 0.45, gy - Math.abs(flap) * 0.5 - 3, gx + span, gy - flap);
+      ctx.stroke();
+    }
+    ctx.restore();
+    renderer.countDraw();
   }
 
   _renderBuoys(renderer, camera, waterY) {

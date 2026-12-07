@@ -457,11 +457,14 @@ export class GameEngine {
 
     this.environment.update(dt, this.camera);
 
+    const waveSlope = this.environment.getWaveSlope(this.ship.x);
     const stabilityResult = this.stability.update(
       dt,
       this.environment.time,
       this.cargo.deckContainers,
-      this.sound
+      this.sound,
+      waveSlope,
+      this.environment.waveScale
     );
     if (stabilityResult.shouldDropCargo) {
       this.cargo.triggerUnstableSlide(stabilityResult.leanSign, this.ship);
@@ -516,7 +519,8 @@ export class GameEngine {
       levelCfg.id === 1 ? 'TARGET PORT' : 'EAST TERMINAL'
     );
 
-    // Hero G0269 Cargo Ship & wakes sitting in the active ocean plane
+    // Hero G0269 Cargo Ship, rippled water reflection & wakes sitting in the active ocean plane
+    environment.renderShipReflection(renderer, camera, ship);
     particles.renderBehindShip(renderer, camera);
     ship.render(renderer, camera, environment.time, this.cargo);
     this.cargo.renderFallingContainers(renderer, camera, ship.scale);

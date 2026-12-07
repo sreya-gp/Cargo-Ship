@@ -469,29 +469,54 @@ export class CargoShipEntity {
   }
 
   _drawWaterlineWake(ctx, dir, speedRatio, time) {
-    if (speedRatio < 0.05) return;
-    const length = (45 + speedRatio * 175) * this.scale;
-    const startX = -dir * 115 * Math.max(0.35, Math.abs(this.visualFacing)) * this.scale;
-    const endX = startX - dir * length;
     const baseY = 12 * this.scale;
+    const shipHalf = 118 * Math.max(0.35, Math.abs(this.visualFacing)) * this.scale;
 
+    // Gentle hull-hugging waterline foam collar even while idling on waves
     ctx.save();
+    ctx.strokeStyle = `rgba(224, 242, 254, ${0.22 + speedRatio * 0.35})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-shipHalf, baseY + Math.sin(time * 4) * 1.5);
+    ctx.lineTo(shipHalf, baseY + Math.cos(time * 4.4) * 1.5);
+    ctx.stroke();
+
+    if (speedRatio < 0.05) {
+      ctx.restore();
+      return;
+    }
+
+    const length = (55 + speedRatio * 195) * this.scale;
+    const startX = -dir * shipHalf;
+    const endX = startX - dir * length;
+
+    // Center propeller wash ribbon
     const grad = ctx.createLinearGradient(startX, baseY, endX, baseY);
-    grad.addColorStop(0, `rgba(224, 242, 254, ${0.45 * speedRatio})`);
+    grad.addColorStop(0, `rgba(224, 242, 254, ${0.52 * speedRatio})`);
     grad.addColorStop(1, 'rgba(186, 230, 253, 0)');
     ctx.strokeStyle = grad;
-    ctx.lineWidth = 4 + speedRatio * 4;
+    ctx.lineWidth = 4 + speedRatio * 4.5;
     ctx.lineCap = 'round';
 
     ctx.beginPath();
     ctx.moveTo(startX, baseY);
-    const segments = 6;
+    const segments = 7;
     for (let i = 1; i <= segments; i++) {
       const t = i / segments;
       const wx = startX + (endX - startX) * t;
-      const wy = baseY + Math.sin(time * 8 - i * 1.1) * (2.5 + t * 3);
+      const wy = baseY + Math.sin(time * 8 - i * 1.1) * (2.5 + t * 3.2);
       ctx.lineTo(wx, wy);
     }
+    ctx.stroke();
+
+    // Diverging Kelvin V-wake arms trailing from bow and stern
+    ctx.strokeStyle = `rgba(240, 249, 255, ${0.28 * speedRatio})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(dir * shipHalf * 0.9, baseY - 2);
+    ctx.lineTo(endX * 0.9, baseY - 12 - speedRatio * 10);
+    ctx.moveTo(dir * shipHalf * 0.9, baseY + 2);
+    ctx.lineTo(endX * 0.9, baseY + 12 + speedRatio * 10);
     ctx.stroke();
     ctx.restore();
   }
