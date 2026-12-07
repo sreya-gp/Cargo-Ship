@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>G0269 Cargo Ship</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell" class="game-shell">
+    <canvas id="game-canvas" aria-label="G0269 Cargo Ship Game Canvas"></canvas>
+
+    <!-- Live In-Game HUD -->
+    <header id="hud" class="hud hidden" aria-live="polite">
+      <div class="hud-group hud-left">
+        <div class="hud-card">
+          <span class="hud-label">VESSEL</span>
+          <span class="hud-value">MV G0269</span>
+        </div>
+        <div class="hud-card hud-meter-card">
+          <div class="hud-meter-header">
+            <span class="hud-label">HULL INTEGRITY</span>
+            <span id="hud-hull-text" class="hud-value">100%</span>
+          </div>
+          <div class="meter-track">
+            <div id="hud-hull-bar" class="meter-fill hull-fill" style="width: 100%"></div>
+          </div>
+        </div>
+        <div class="hud-card hud-meter-card">
+          <div class="hud-meter-header">
+            <span class="hud-label">TELEGRAPH</span>
+            <span id="hud-speed-text" class="hud-value">0.0 kts</span>
+          </div>
+          <div class="meter-track">
+            <div id="hud-throttle-bar" class="meter-fill throttle-fill" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <div class="hud-card hud-sector-card">
+          <span id="hud-sector-name" class="hud-label">SECTOR 01</span>
+          <span id="hud-objective" class="hud-objective">LOAD CARGO CONTAINERS</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="hud-card">
+          <span class="hud-label">CARGO</span>
+          <span id="hud-cargo" class="hud-value">0 / 3</span>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">TIME</span>
+          <span id="hud-time" class="hud-value">00:00</span>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">SCORE</span>
+          <span id="hud-score" class="hud-value">0</span>
+        </div>
+        <button id="btn-mute" class="hud-icon-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle Sound">
+          🔊
+        </button>
+        <button id="btn-pause" class="hud-icon-btn" type="button" title="Pause (Esc / P)" aria-label="Pause Game">
+          ⏸
+        </button>
+      </div>
+    </header>
+
+    <!-- Compass & Mini Status -->
+    <div id="hud-compass" class="hud-compass hidden" aria-hidden="true">
+      <div class="compass-ring">
+        <div id="compass-needle" class="compass-needle">▲</div>
+      </div>
+      <span id="compass-distance" class="compass-distance">--- m</span>
+    </div>
+
+    <!-- Debug / Performance Pill -->
+    <div id="debug-badge" class="debug-badge hidden">60 FPS</div>
+
+    <!-- Notification Toast -->
+    <div id="toast-banner" class="toast-banner hidden" role="status"></div>
+
+    <!-- Responsive Touch Controls (mobile / touch devices) -->
+    <div id="touch-controls" class="touch-controls hidden" aria-label="Touch Ship Controls">
+      <div class="touch-cluster touch-left">
+        <button type="button" class="touch-btn" data-action="left" aria-label="Steer Port">◀</button>
+        <button type="button" class="touch-btn" data-action="right" aria-label="Steer Starboard">▶</button>
+      </div>
+      <div class="touch-cluster touch-right">
+        <button type="button" class="touch-btn touch-horn" data-action="horn" aria-label="Ship Horn / Brake">HORN</button>
+        <div class="touch-throttle-col">
+          <button type="button" class="touch-btn" data-action="up" aria-label="Throttle Ahead">▲</button>
+          <button type="button" class="touch-btn" data-action="down" aria-label="Throttle Astern">▼</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Menu Overlay -->
+    <section id="overlay-menu" class="overlay-screen" aria-labelledby="menu-title">
+      <div class="panel menu-panel">
+        <div class="brand-row">
+          <img src="assets/images/radar-emblem.svg" alt="G0269 Maritime Emblem" class="brand-emblem" />
+          <div>
+            <p class="eyebrow">MARITIME LOGISTICS COMMAND</p>
+            <h1 id="menu-title" class="game-title">G0269 CARGO SHIP</h1>
+          </div>
+        </div>
+        <p class="panel-subtitle">
+          Pilot heavy freighter <strong>MV G0269</strong> through narrow channels, cross-currents, and sea hazards.
+          Recover floating cargo containers and dock cleanly inside the harbor berth.
+        </p>
+
+        <div class="sector-selector">
+          <span class="section-label">SELECT SHIPPING ROUTE</span>
+          <div id="sector-cards" class="sector-cards"></div>
+        </div>
+
+        <div class="controls-legend">
+          <div class="legend-item"><kbd>W</kbd><kbd>S</kbd> or <kbd>↑</kbd><kbd>↓</kbd> <span>Engine Telegraph</span></div>
+          <div class="legend-item"><kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> <span>Helm Rudder</span></div>
+          <div class="legend-item"><kbd>Space</kbd> <span>Anchor Brake / Horn</span></div>
+          <div class="legend-item"><kbd>P</kbd> / <kbd>Esc</kbd> <span>Pause</span></div>
+          <div class="legend-item"><kbd>R</kbd> <span>Restart Sector</span></div>
+          <div class="legend-item"><kbd>F3</kbd> <span>Telemetry Overlay</span></div>
+        </div>
+
+        <div class="panel-actions">
+          <button id="btn-start" class="btn btn-primary" type="button">LAUNCH VOYAGE</button>
+          <button id="btn-menu-mute" class="btn btn-secondary" type="button">SOUND: ON</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section id="overlay-pause" class="overlay-screen hidden" aria-labelledby="pause-title">
+      <div class="panel compact-panel">
+        <p class="eyebrow">BRIDGE STANDBY</p>
+        <h2 id="pause-title">VOYAGE PAUSED</h2>
+        <p class="panel-subtitle">Engines held at dead slow. Resume when ready to navigate.</p>
+        <div class="panel-actions stacked">
+          <button id="btn-resume" class="btn btn-primary" type="button">RESUME VOYAGE</button>
+          <button id="btn-restart-pause" class="btn btn-secondary" type="button">RESTART SECTOR</button>
+          <button id="btn-quit-menu" class="btn btn-ghost" type="button">RETURN TO PORT MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level Complete Overlay -->
+    <section id="overlay-level-complete" class="overlay-screen hidden" aria-labelledby="complete-title">
+      <div class="panel compact-panel">
+        <p class="eyebrow">BERTH SECURED</p>
+        <h2 id="complete-title">SECTOR COMPLETE</h2>
+        <div id="complete-stars" class="stars-row" aria-label="Mission Rating">★★★</div>
+        <div id="complete-stats" class="stats-grid"></div>
+        <div class="panel-actions">
+          <button id="btn-next-level" class="btn btn-primary" type="button">NEXT SECTOR</button>
+          <button id="btn-replay-level" class="btn btn-secondary" type="button">REPLAY</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="overlay-gameover" class="overlay-screen hidden" aria-labelledby="gameover-title">
+      <div class="panel compact-panel">
+        <p class="eyebrow danger-text">MAYDAY · HULL BREACH</p>
+        <h2 id="gameover-title">VESSEL LOST</h2>
+        <p id="gameover-reason" class="panel-subtitle">Structural hull failure sustained during transit.</p>
+        <div id="gameover-stats" class="stats-grid"></div>
+        <div class="panel-actions">
+          <button id="btn-retry" class="btn btn-primary" type="button">REDEPLOY VESSEL</button>
+          <button id="btn-gameover-menu" class="btn btn-ghost" type="button">PORT MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Campaign Victory Overlay -->
+    <section id="overlay-victory" class="overlay-screen hidden" aria-labelledby="victory-title">
+      <div class="panel compact-panel">
+        <p class="eyebrow">ALL SECTORS DELIVERED</p>
+        <h2 id="victory-title">FLEET MASTER</h2>
+        <p class="panel-subtitle">MV G0269 completed every maritime corridor safely.</p>
+        <div id="victory-stats" class="stats-grid"></div>
+        <div class="panel-actions">
+          <button id="btn-play-again" class="btn btn-primary" type="button">NEW CAMPAIGN</button>
+          <button id="btn-victory-menu" class="btn btn-ghost" type="button">PORT MENU</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="script.js"></script>
+</body>
+</html>

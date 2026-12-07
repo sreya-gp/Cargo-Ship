@@ -1,0 +1,9 @@
+{
+  "masterVolume": 0.6,
+  "sfx": {
+    "horn": { "type": "sawtooth", "freq": 132, "duration": 0.65 },
+    "pickup": { "type": "triangle", "freq": 520, "duration": 0.28 },
+    "impact": { "type": "square", "freq": 78, "duration": 0.22 },
+    "dock": { "type": "sine", "freq": 440, "duration": 0.7 }
+  }
+}
