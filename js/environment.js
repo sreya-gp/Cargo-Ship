@@ -15,6 +15,12 @@ export class EnvironmentSystem {
     this.distantShips = [];
     this.cranes = [];
     this.containerStacks = [];
+    this.backWarehouses = [];
+    this.warehouses = [];
+    this.loadingPlatforms = [];
+    this.cargoTrucks = [];
+    this.portWorkers = [];
+    this.forklifts = [];
     this.buoys = [];
     this.waveSplashes = [];
     this.windTurbines = [];
@@ -147,17 +153,67 @@ export class EnvironmentSystem {
   }
 
   _initHarborProps() {
-    // Industrial cranes & container yards span x = 80..2950 in Layer 4 (0.62x parallax)
-    this.cranes = [
-      { x: 260, height: 225, boomLen: 155, color: '#dc2626', trolleyPhase: 0.2, trolleySpeed: 0.55 },
-      { x: 640, height: 245, boomLen: 170, color: '#ea580c', trolleyPhase: 1.8, trolleySpeed: 0.48 },
-      { x: 1080, height: 215, boomLen: 150, color: '#d97706', trolleyPhase: 3.1, trolleySpeed: 0.62 },
-      { x: 1620, height: 250, boomLen: 175, color: '#dc2626', trolleyPhase: 0.9, trolleySpeed: 0.52 },
-      { x: 2180, height: 230, boomLen: 160, color: '#ea580c', trolleyPhase: 2.5, trolleySpeed: 0.58 },
+    // Deep industrial port skyline (0.42x parallax)
+    this.backWarehouses = [
+      { x: 140, width: 170, height: 68, hasStacks: true },
+      { x: 460, width: 210, height: 82, hasSilos: true },
+      { x: 860, width: 185, height: 74, hasStacks: true },
+      { x: 1240, width: 230, height: 88, hasSilos: true },
+      { x: 1680, width: 195, height: 76, hasStacks: true },
     ];
 
+    // Giant ship-to-shore gantry cranes & container yards span x = 80..3200 in Layer 4 (0.62x parallax)
+    this.cranes = [
+      { x: 260, height: 245, boomLen: 180, color: '#dc2626', trolleyPhase: 0.2, trolleySpeed: 0.55 },
+      { x: 660, height: 270, boomLen: 198, color: '#ea580c', trolleyPhase: 1.8, trolleySpeed: 0.48 },
+      { x: 1120, height: 238, boomLen: 174, color: '#d97706', trolleyPhase: 3.1, trolleySpeed: 0.62 },
+      { x: 1660, height: 280, boomLen: 205, color: '#dc2626', trolleyPhase: 0.9, trolleySpeed: 0.52 },
+      { x: 2220, height: 252, boomLen: 185, color: '#ea580c', trolleyPhase: 2.5, trolleySpeed: 0.58 },
+      { x: 2740, height: 264, boomLen: 192, color: '#d97706', trolleyPhase: 4.1, trolleySpeed: 0.5 },
+    ];
+
+    // Foreground harbor warehouses & loading platforms
+    this.warehouses = [
+      { x: 60, width: 155, height: 74, label: 'BERTH 01 DEPOT', roofColor: '#334155' },
+      { x: 960, width: 165, height: 78, label: 'COLD STORAGE', roofColor: '#1e3a5f' },
+      { x: 1940, width: 175, height: 80, label: 'G0269 LOGISTICS', roofColor: '#334155' },
+      { x: 2560, width: 150, height: 70, label: 'CARGO SHED 04', roofColor: '#1e3a5f' },
+    ];
+
+    this.loadingPlatforms = [
+      { x: 430, width: 115, armPhase: 0.4 },
+      { x: 1410, width: 120, armPhase: 2.1 },
+      { x: 2420, width: 115, armPhase: 3.7 },
+    ];
+
+    // Moving cargo semi-trucks along the harbor quay roadway
+    this.cargoTrucks = [
+      { x: 180, minX: 40, maxX: 1350, speed: 58, color: '#e63946', cabColor: '#f8fafc', hasCargo: true },
+      { x: 1180, minX: 200, maxX: 1920, speed: -72, color: '#0ea5e9', cabColor: '#fde047', hasCargo: true },
+      { x: 1640, minX: 900, maxX: 2850, speed: 64, color: '#10b981', cabColor: '#f8fafc', hasCargo: true },
+      { x: 2640, minX: 1450, maxX: 3020, speed: -54, color: '#f59e0b', cabColor: '#e2e8f0', hasCargo: false },
+    ];
+
+    // Dockside forklifts shuttling pallets
+    this.forklifts = [
+      { x: 320, minX: 240, maxX: 520, speed: 26 },
+      { x: 1320, minX: 1220, maxX: 1540, speed: -28 },
+      { x: 2140, minX: 2040, maxX: 2360, speed: 24 },
+    ];
+
+    // Animated port workers in high-vis vests walking & marshaling along the dock
+    this.portWorkers = Array.from({ length: 12 }, (_, i) => ({
+      x: 160 + i * 245,
+      minX: 110 + i * 245,
+      maxX: 250 + i * 245,
+      speed: (i % 2 === 0 ? 1 : -1) * (12 + (i % 3) * 4),
+      vestColor: i % 2 === 0 ? '#facc15' : '#fb923c',
+      phase: i * 1.3,
+      marshaling: i % 3 === 0,
+    }));
+
     this.containerStacks = [];
-    const yardSpots = [120, 410, 485, 790, 865, 940, 1230, 1305, 1460, 1780, 1855, 1930, 2320, 2395, 2540];
+    const yardSpots = [230, 560, 780, 855, 1180, 1255, 1550, 1780, 1855, 2140, 2295, 2860, 2940];
     yardSpots.forEach((sx, idx) => {
       const tiers = 2 + (idx % 3);
       const colors = [];
@@ -239,6 +295,42 @@ export class EnvironmentSystem {
       this.harborTug.speed = Math.abs(this.harborTug.speed);
     }
 
+    // Moving cargo trucks along the dock road
+    for (const truck of this.cargoTrucks) {
+      truck.x += truck.speed * dt;
+      if (truck.x > truck.maxX) {
+        truck.x = truck.maxX;
+        truck.speed = -Math.abs(truck.speed);
+      } else if (truck.x < truck.minX) {
+        truck.x = truck.minX;
+        truck.speed = Math.abs(truck.speed);
+      }
+    }
+
+    // Dockside forklifts & port workers
+    for (const fl of this.forklifts) {
+      fl.x += fl.speed * dt;
+      if (fl.x > fl.maxX) {
+        fl.x = fl.maxX;
+        fl.speed = -Math.abs(fl.speed);
+      } else if (fl.x < fl.minX) {
+        fl.x = fl.minX;
+        fl.speed = Math.abs(fl.speed);
+      }
+    }
+
+    for (const w of this.portWorkers) {
+      if (w.marshaling) continue;
+      w.x += w.speed * dt;
+      if (w.x > w.maxX) {
+        w.x = w.maxX;
+        w.speed = -Math.abs(w.speed);
+      } else if (w.x < w.minX) {
+        w.x = w.minX;
+        w.speed = Math.abs(w.speed);
+      }
+    }
+
     // Near low-flying seagulls
     for (const ng of this.nearSeagulls) {
       ng.x += ng.speed * dt;
@@ -288,7 +380,10 @@ export class EnvironmentSystem {
     this._renderOceanBackdropAndReflections(renderer, horizonY);
     this._renderLayer3DistantShips(renderer, camera, horizonY);
 
-    // LAYER 4 (0.62x): Industrial Harbor, Quay, Cranes, Tugboat & Shipping Containers
+    // Distant Port Skyline (0.42x): Back Warehouses, Silos & Factory Smokestacks
+    this._renderBackHarborSkyline(renderer, camera, horizonY);
+
+    // LAYER 4 (0.62x): Industrial Harbor, Quay, Cranes, Trucks, Workers & Shipping Containers
     this._renderLayer4IndustrialHarbor(renderer, camera, horizonY);
 
     // Multi-layer Ocean Swell Bands behind the hero G0269 ship
@@ -782,33 +877,96 @@ export class EnvironmentSystem {
     }
   }
 
+  _renderBackHarborSkyline(renderer, camera, horizonY) {
+    const { ctx } = renderer;
+    const p = 0.42;
+    const baseY = horizonY + 8;
+
+    for (const bw of this.backWarehouses) {
+      if (!camera.isVisible(bw.x, bw.width + 60, p)) continue;
+      const sx = camera.worldToScreenX(bw.x, p);
+
+      ctx.save();
+      // Distant industrial factory/warehouse silhouette
+      ctx.fillStyle = '#1e3550';
+      ctx.fillRect(sx, baseY - bw.height, bw.width, bw.height);
+
+      // Saw-tooth roof peaks
+      ctx.beginPath();
+      const teeth = 3;
+      const toothW = bw.width / teeth;
+      for (let t = 0; t < teeth; t++) {
+        ctx.moveTo(sx + t * toothW, baseY - bw.height);
+        ctx.lineTo(sx + t * toothW + toothW * 0.5, baseY - bw.height - 14);
+        ctx.lineTo(sx + (t + 1) * toothW, baseY - bw.height);
+      }
+      ctx.fill();
+
+      // Warm lit factory windows
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.32)';
+      for (let wx = 14; wx < bw.width - 18; wx += 26) {
+        ctx.fillRect(sx + wx, baseY - bw.height + 16, 12, 8);
+      }
+
+      if (bw.hasSilos) {
+        ctx.fillStyle = '#29486a';
+        ctx.fillRect(sx + bw.width + 8, baseY - 64, 18, 64);
+        ctx.fillRect(sx + bw.width + 30, baseY - 56, 18, 56);
+      }
+
+      if (bw.hasStacks) {
+        const stackX = sx + bw.width - 26;
+        ctx.fillStyle = '#172a40';
+        ctx.fillRect(stackX, baseY - bw.height - 42, 9, 42);
+        // Drifting steam plumes
+        for (let s = 0; s < 3; s++) {
+          const age = (this.time * 0.45 + s * 0.33) % 1;
+          ctx.fillStyle = `rgba(241, 245, 249, ${(1 - age) * 0.18})`;
+          ctx.beginPath();
+          ctx.arc(stackX + 4 + age * 28, baseY - bw.height - 44 - age * 26, 4 + age * 10, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+      renderer.countDraw(2);
+    }
+  }
+
   _renderLayer4IndustrialHarbor(renderer, camera, horizonY) {
     const { ctx } = renderer;
     const p = PARALLAX_SPEEDS.harborAndCranes;
     const dockBaseY = horizonY + 18;
+    const dockWidth = 3150;
     const dockStartX = camera.worldToScreenX(0, p);
-    const dockEndX = camera.worldToScreenX(2820, p);
+    const dockEndX = camera.worldToScreenX(dockWidth, p);
 
-    // Harbor concrete pier & pilings (skip if entirely scrolled past)
-    if (dockEndX >= -100 && dockStartX <= renderer.width + 100) {
+    // Harbor concrete pier, safety striping, bollards & pilings
+    if (dockEndX >= -120 && dockStartX <= renderer.width + 120) {
       ctx.save();
       ctx.fillStyle = '#1f2937';
-      ctx.fillRect(dockStartX, dockBaseY - 12, 2820, 20);
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(dockStartX, dockBaseY - 14, 2820, 4);
+      ctx.fillRect(dockStartX, dockBaseY - 12, dockWidth, 22);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(dockStartX, dockBaseY - 16, dockWidth, 6);
 
-      // Pier pilings
+      // Yellow harbor edge safety strip & mooring bollards
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(dockStartX, dockBaseY - 11, dockWidth, 2);
+
       ctx.fillStyle = '#0f172a';
-      for (let px = 40; px < 2800; px += 95) {
+      for (let px = 40; px < dockWidth - 20; px += 95) {
         const sx = camera.worldToScreenX(px, p);
         if (sx < -20 || sx > renderer.width + 20) continue;
-        ctx.fillRect(sx, dockBaseY + 6, 10, 26);
+        ctx.fillRect(sx, dockBaseY + 8, 10, 26);
+        // Rubber fender & dock bollard
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(sx + 20, dockBaseY - 19, 6, 5);
+        ctx.fillStyle = '#0f172a';
       }
 
       // Harbor lighthouse at pier tip with sweeping animated light beam
-      const lhX = camera.worldToScreenX(2780, p);
+      const lhX = camera.worldToScreenX(3100, p);
       if (lhX > -120 && lhX < renderer.width + 120) {
-        const lhY = dockBaseY - 14;
+        const lhY = dockBaseY - 16;
         ctx.fillStyle = '#e2e8f0';
         ctx.beginPath();
         ctx.moveTo(lhX - 12, lhY);
@@ -822,21 +980,95 @@ export class EnvironmentSystem {
         ctx.fillRect(lhX - 9, lhY - 52, 18, 14);
         ctx.fillRect(lhX - 10, lhY - 82, 20, 8);
 
-        // Sweeping lighthouse beam
         const beamDir = Math.sin(this.time * 1.1);
-        const beamGrad = ctx.createLinearGradient(lhX, lhY - 76, lhX + beamDir * 220, lhY - 40);
+        const beamGrad = ctx.createLinearGradient(lhX, lhY - 76, lhX + beamDir * 240, lhY - 40);
         beamGrad.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
         beamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
         ctx.fillStyle = beamGrad;
         ctx.beginPath();
         ctx.moveTo(lhX, lhY - 76);
-        ctx.lineTo(lhX + beamDir * 220, lhY - 110);
-        ctx.lineTo(lhX + beamDir * 220, lhY - 35);
+        ctx.lineTo(lhX + beamDir * 240, lhY - 110);
+        ctx.lineTo(lhX + beamDir * 240, lhY - 35);
         ctx.closePath();
         ctx.fill();
       }
       ctx.restore();
-      renderer.countDraw(3);
+      renderer.countDraw(4);
+    }
+
+    // Shoreline industrial warehouses
+    for (const wh of this.warehouses) {
+      if (!camera.isVisible(wh.x, wh.width, p)) continue;
+      const wx = camera.worldToScreenX(wh.x, p);
+      const wy = dockBaseY - 16;
+
+      ctx.save();
+      ctx.fillStyle = '#27384c';
+      ctx.fillRect(wx, wy - wh.height, wh.width, wh.height);
+
+      // Pitched industrial roof
+      ctx.fillStyle = wh.roofColor;
+      ctx.beginPath();
+      ctx.moveTo(wx - 4, wy - wh.height);
+      ctx.lineTo(wx + wh.width * 0.5, wy - wh.height - 16);
+      ctx.lineTo(wx + wh.width + 4, wy - wh.height);
+      ctx.closePath();
+      ctx.fill();
+
+      // Rolling loading bay shutter doors
+      ctx.fillStyle = '#0f172a';
+      for (let dx = 14; dx < wh.width - 36; dx += 38) {
+        ctx.fillRect(wx + dx, wy - 28, 26, 28);
+        ctx.fillStyle = '#475569';
+        for (let r = 4; r < 26; r += 5) {
+          ctx.fillRect(wx + dx + 2, wy - 28 + r, 22, 2);
+        }
+        ctx.fillStyle = '#0f172a';
+      }
+
+      // Illuminated warehouse sign & office windows
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.55)';
+      ctx.fillRect(wx + 14, wy - wh.height + 12, 24, 9);
+      ctx.fillRect(wx + wh.width - 38, wy - wh.height + 12, 24, 9);
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '700 8px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(wh.label, wx + wh.width * 0.5, wy - wh.height + 20);
+      ctx.restore();
+      renderer.countDraw(2);
+    }
+
+    // Elevated shore loading platforms with animated conveyor loaders
+    for (const plat of this.loadingPlatforms) {
+      if (!camera.isVisible(plat.x, plat.width, p)) continue;
+      const px = camera.worldToScreenX(plat.x, p);
+      const py = dockBaseY - 16;
+
+      ctx.save();
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(px, py - 24, plat.width, 8);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(px + 8, py - 16, 8, 16);
+      ctx.fillRect(px + plat.width - 16, py - 16, 8, 16);
+
+      // Animated bobbing conveyor chute arm
+      const lift = Math.sin(this.time * 1.4 + plat.armPhase) * 6;
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(px + plat.width * 0.65, py - 24);
+      ctx.lineTo(px + plat.width + 26, py - 32 + lift);
+      ctx.stroke();
+
+      // Blinking platform work beacon
+      const on = Math.sin(this.time * 5 + plat.armPhase) > 0;
+      ctx.fillStyle = on ? '#fde047' : '#78350f';
+      ctx.beginPath();
+      ctx.arc(px + 10, py - 27, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      renderer.countDraw();
     }
 
     // Shipping container stacks in the terminal yard
@@ -845,11 +1077,10 @@ export class EnvironmentSystem {
       const sx = camera.worldToScreenX(stack.x, p);
 
       for (let t = 0; t < stack.tiers; t++) {
-        const cy = dockBaseY - 14 - (t + 1) * stack.height;
+        const cy = dockBaseY - 16 - (t + 1) * stack.height;
         ctx.fillStyle = stack.colors[t];
         ctx.fillRect(sx, cy, stack.width, stack.height - 1);
 
-        // Sunlit top rim + corrugated ribs
         ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
         ctx.fillRect(sx, cy, stack.width, 3);
         ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
@@ -860,12 +1091,125 @@ export class EnvironmentSystem {
       }
     }
 
-    // Industrial gantry port cranes with animated moving trolleys
+    // Moving cargo semi-trucks on the dock roadway
+    for (const truck of this.cargoTrucks) {
+      if (!camera.isVisible(truck.x, 80, p)) continue;
+      const tx = camera.worldToScreenX(truck.x, p);
+      const ty = dockBaseY - 16;
+      const dir = truck.speed >= 0 ? 1 : -1;
+      const bounce = Math.sin(this.time * 18 + truck.x * 0.05) * 0.7;
+
+      ctx.save();
+      ctx.translate(tx, ty + bounce);
+      ctx.scale(dir, 1);
+
+      // Chassis flatbed
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-34, -7, 64, 4);
+
+      // Hauled shipping container
+      if (truck.hasCargo) {
+        ctx.fillStyle = truck.color;
+        ctx.fillRect(-32, -21, 44, 14);
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx.fillRect(-32, -21, 44, 2.5);
+      }
+
+      // Truck cab & windshield
+      ctx.fillStyle = truck.cabColor;
+      ctx.fillRect(14, -20, 16, 13);
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(22, -18, 7, 6);
+
+      // Headlight beam
+      const beam = ctx.createLinearGradient(30, -10, 62, -6);
+      beam.addColorStop(0, 'rgba(254, 240, 138, 0.45)');
+      beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(30, -11);
+      ctx.lineTo(62, -16);
+      ctx.lineTo(62, -2);
+      ctx.lineTo(30, -7);
+      ctx.closePath();
+      ctx.fill();
+
+      // Wheels
+      ctx.fillStyle = '#1e293b';
+      for (const wx of [-26, -16, 18, 26]) {
+        ctx.beginPath();
+        ctx.arc(wx, -3, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      renderer.countDraw();
+    }
+
+    // Dockside forklifts
+    for (const fl of this.forklifts) {
+      if (!camera.isVisible(fl.x, 40, p)) continue;
+      const fx = camera.worldToScreenX(fl.x, p);
+      const fy = dockBaseY - 16;
+      const dir = fl.speed >= 0 ? 1 : -1;
+
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.scale(dir, 1);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(-8, -11, 13, 8);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(5, -16, 2.5, 14);
+      ctx.fillRect(7, -6, 7, 2);
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(7, -13, 7, 7);
+      ctx.restore();
+      renderer.countDraw();
+    }
+
+    // Animated port workers in high-visibility vests
+    for (const w of this.portWorkers) {
+      if (!camera.isVisible(w.x, 20, p)) continue;
+      const wx = camera.worldToScreenX(w.x, p);
+      const wy = dockBaseY - 16;
+      const stepBob = w.marshaling ? 0 : Math.abs(Math.sin(this.time * 7 + w.phase)) * 1.4;
+      const armWave = w.marshaling ? Math.sin(this.time * 6 + w.phase) * 5 : Math.sin(this.time * 7 + w.phase) * 2.5;
+
+      ctx.save();
+      ctx.translate(wx, wy - stepBob);
+      // Legs
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-1.5, 0);
+      ctx.lineTo(-1.5, -5);
+      ctx.moveTo(1.5, 0);
+      ctx.lineTo(1.5, -5);
+      ctx.stroke();
+      // High-vis vest torso
+      ctx.fillStyle = w.vestColor;
+      ctx.fillRect(-2.5, -11, 5, 6);
+      // Arm / marshaling baton
+      ctx.strokeStyle = w.marshaling ? '#fb7185' : w.vestColor;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(2.5, -9);
+      ctx.lineTo(6.5, -11 - armWave);
+      ctx.stroke();
+      // Hardhat head
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(0, -13, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      renderer.countDraw();
+    }
+
+    // Giant container cranes with animated trolleys & rotating crane lights
     for (const crane of this.cranes) {
       if (!camera.isVisible(crane.x, crane.boomLen, p)) continue;
       const cx = camera.worldToScreenX(crane.x, p);
-      this._drawPortCrane(ctx, cx, dockBaseY - 14, crane);
-      renderer.countDraw(2);
+      this._drawPortCrane(ctx, cx, dockBaseY - 16, crane);
+      renderer.countDraw(3);
     }
 
     // Patrolling harbor tugboat near terminal
@@ -891,7 +1235,6 @@ export class EnvironmentSystem {
       ctx.fillStyle = '#f59e0b';
       ctx.fillRect(-13, -21, 5, 5);
 
-      // Tiny tug wake
       ctx.strokeStyle = 'rgba(224, 242, 254, 0.5)';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
@@ -905,16 +1248,16 @@ export class EnvironmentSystem {
 
   _drawPortCrane(ctx, x, baseY, crane) {
     const topY = baseY - crane.height;
-    const boomY = topY + 46;
+    const boomY = topY + 50;
 
     ctx.save();
     // Main lattice legs
     ctx.strokeStyle = crane.color;
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 6.5;
     ctx.beginPath();
-    ctx.moveTo(x - 30, baseY);
+    ctx.moveTo(x - 32, baseY);
     ctx.lineTo(x - 14, topY);
-    ctx.moveTo(x + 30, baseY);
+    ctx.moveTo(x + 32, baseY);
     ctx.lineTo(x + 14, topY);
     ctx.stroke();
 
@@ -922,17 +1265,24 @@ export class EnvironmentSystem {
     ctx.lineWidth = 2.5;
     for (let y = baseY - 28; y > topY + 20; y -= 34) {
       ctx.beginPath();
-      ctx.moveTo(x - 22, y);
-      ctx.lineTo(x + 22, y - 28);
-      ctx.moveTo(x + 22, y);
-      ctx.lineTo(x - 22, y - 28);
+      ctx.moveTo(x - 23, y);
+      ctx.lineTo(x + 23, y - 28);
+      ctx.moveTo(x + 23, y);
+      ctx.lineTo(x - 23, y - 28);
       ctx.stroke();
     }
 
+    // Machinery house & counterweight at back-reach
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(x - 52, boomY - 18, 34, 18);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x - 46, boomY - 14, 10, 6);
+
     // Horizontal boom extending over water
-    ctx.lineWidth = 7;
+    ctx.strokeStyle = crane.color;
+    ctx.lineWidth = 7.5;
     ctx.beginPath();
-    ctx.moveTo(x - 58, boomY);
+    ctx.moveTo(x - 66, boomY);
     ctx.lineTo(x + crane.boomLen, boomY);
     ctx.stroke();
 
@@ -941,25 +1291,43 @@ export class EnvironmentSystem {
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(x, topY);
-    ctx.lineTo(x - 54, boomY);
+    ctx.lineTo(x - 60, boomY);
     ctx.moveTo(x, topY);
     ctx.lineTo(x + crane.boomLen - 8, boomY);
     ctx.stroke();
 
-    // Animated sliding crane trolley & suspended container spreader
+    // Rotating crane searchlight sweeping down from boom
+    const sweepAngle = Math.PI * 0.5 + Math.sin(this.time * 1.4 + crane.trolleyPhase) * 0.45;
+    const lightLen = 145;
+    const lx = x + 36;
+    const ly = boomY + 4;
+    const lightGrad = ctx.createLinearGradient(lx, ly, lx + Math.cos(sweepAngle) * lightLen, ly + Math.sin(sweepAngle) * lightLen);
+    lightGrad.addColorStop(0, 'rgba(254, 240, 138, 0.24)');
+    lightGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+    ctx.fillStyle = lightGrad;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(lx + Math.cos(sweepAngle - 0.14) * lightLen, ly + Math.sin(sweepAngle - 0.14) * lightLen);
+    ctx.lineTo(lx + Math.cos(sweepAngle + 0.14) * lightLen, ly + Math.sin(sweepAngle + 0.14) * lightLen);
+    ctx.closePath();
+    ctx.fill();
+
+    // Animated sliding crane trolley, operator cab & hoisted container
     const trolleyProgress = 0.5 + 0.5 * Math.sin(this.time * crane.trolleySpeed + crane.trolleyPhase);
-    const trolleyX = x + 16 + trolleyProgress * (crane.boomLen - 42);
-    const cableLen = 36 + Math.sin(this.time * 0.9 + crane.trolleyPhase) * 14;
+    const trolleyX = x + 18 + trolleyProgress * (crane.boomLen - 46);
+    const cableLen = 38 + Math.sin(this.time * 0.9 + crane.trolleyPhase) * 16;
 
     ctx.fillStyle = '#fde047';
-    ctx.fillRect(trolleyX - 9, boomY - 4, 18, 9);
+    ctx.fillRect(trolleyX - 10, boomY - 4, 20, 10);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(trolleyX - 6, boomY + 6, 12, 7);
 
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(trolleyX - 4, boomY + 5);
+    ctx.moveTo(trolleyX - 4, boomY + 12);
     ctx.lineTo(trolleyX - 4, boomY + cableLen);
-    ctx.moveTo(trolleyX + 4, boomY + 5);
+    ctx.moveTo(trolleyX + 4, boomY + 12);
     ctx.lineTo(trolleyX + 4, boomY + cableLen);
     ctx.stroke();
 
@@ -970,7 +1338,7 @@ export class EnvironmentSystem {
     const blink = 0.4 + 0.6 * Math.sin(this.time * 4.5 + crane.trolleyPhase);
     ctx.fillStyle = `rgba(244, 63, 94, ${blink})`;
     ctx.beginPath();
-    ctx.arc(x, topY - 4, 3.5, 0, Math.PI * 2);
+    ctx.arc(x, topY - 4, 3.8, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
