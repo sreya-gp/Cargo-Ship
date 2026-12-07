@@ -9,6 +9,7 @@
 <body>
   <div id="app-shell" class="app-shell">
     <canvas id="game-canvas" aria-label="G0269 Cargo Ship 2D Side-Scrolling Ocean World"></canvas>
+    <div id="timer-vignette" class="timer-vignette hidden" aria-hidden="true"></div>
 
     <!-- Compact Top Telemetry Bar -->
     <header id="hud-bar" class="hud-bar">
@@ -46,6 +47,15 @@
             <span class="balance-side">BOW</span>
           </div>
         </div>
+        <div id="hud-timer-card" class="hud-badge timer-badge">
+          <div class="stability-top">
+            <span class="badge-label">TIME LEFT</span>
+            <span id="hud-timer-text" class="badge-value">02:00</span>
+          </div>
+          <div class="stability-track">
+            <div id="hud-timer-bar" class="timer-fill" style="width: 100%"></div>
+          </div>
+        </div>
         <div class="hud-badge">
           <span class="badge-label">SCORE</span>
           <span id="hud-score" class="badge-value">0</span>
@@ -75,6 +85,9 @@
         </button>
         <button id="btn-pause" class="hud-btn" type="button" title="Pause / Resume (P)">
           PAUSE
+        </button>
+        <button id="btn-restart" class="hud-btn" type="button" title="Restart Level (R)">
+          RESTART
         </button>
         <button id="btn-telemetry" class="hud-btn" type="button" title="Toggle Performance Telemetry (F3)">
           FPS
@@ -162,8 +175,25 @@
       <div class="pause-card">
         <p class="pause-eyebrow">BRIDGE STANDBY</p>
         <h2>VOYAGE PAUSED</h2>
-        <p>Press <kbd>P</kbd> or click Resume to continue sailing MV G0269.</p>
-        <button id="btn-resume" class="hud-btn primary-btn" type="button">RESUME VOYAGE</button>
+        <p>Press <kbd>P</kbd> to resume or <kbd>R</kbd> to restart this level.</p>
+        <div class="complete-actions">
+          <button id="btn-resume" class="hud-btn primary-btn" type="button">RESUME</button>
+          <button id="btn-restart-pause" class="hud-btn" type="button">RESTART</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Lose / Time Expired Screen -->
+    <div id="game-over-overlay" class="pause-overlay hidden" role="dialog" aria-label="Mission Failed">
+      <div class="complete-card gameover-card">
+        <p class="pause-eyebrow danger-eyebrow">TIME EXPIRED · MISSION FAILED</p>
+        <h2>VOYAGE TIMED OUT</h2>
+        <p id="gameover-reason" class="gameover-reason">Countdown expired before cargo reached port.</p>
+        <div id="gameover-stats" class="complete-stats"></div>
+        <div class="complete-actions">
+          <button id="btn-retry-level" class="hud-btn primary-btn" type="button">RETRY LEVEL</button>
+          <button id="btn-restart-campaign" class="hud-btn" type="button">RESTART FROM LEVEL 1</button>
+        </div>
       </div>
     </div>
 

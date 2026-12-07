@@ -34,7 +34,7 @@ const TUTORIAL_MISSIONS = [
   {
     id: 'DELIVER_CARGO',
     title: '5. DELIVER TO TARGET PORT',
-    instruction: 'Sail east to Target Port (5310m) & slow below 8 kts to dock.',
+    instruction: 'Deliver 4+ balanced containers to Target Port (5310m) before time expires!',
     highlight: 'port',
     reward: 500,
   },
@@ -119,14 +119,22 @@ export class ConfettiSystem {
  * Manages Level 1 Training Harbor's 5 tutorial missions, score, UI highlights, and Level 2 unlock.
  */
 export class MissionSystem {
-  constructor(soundSystem, onToast, onLevelComplete) {
+  constructor(soundSystem, onToast, onLevelComplete, onLevelFailed = null) {
     this.sound = soundSystem;
     this.onToast = onToast;
     this.onLevelComplete = onLevelComplete;
+    this.onLevelFailed = onLevelFailed;
 
     this.currentLevel = 1;
     this.unlockedLevel = this._loadUnlockedLevel();
     this.score = 0;
+
+    this.timeLimit = 120;
+    this.timeRemaining = 120;
+    this.warn30Fired = false;
+    this.warn15Fired = false;
+    this.warn5Fired = false;
+    this.lastTickSecond = 6;
 
     this.missionIndex = 0;
     this.manualDistance = 0;
@@ -159,8 +167,20 @@ export class MissionSystem {
     return LEVEL_CONFIGS[this.currentLevel] || LEVEL_CONFIGS[1];
   }
 
-  startLevel(levelId, shipStartX) {
+  startLevel(levelId, shipStartX, resetScore = false) {
     this.currentLevel = levelId === 2 && this.unlockedLevel >= 2 ? 2 : 1;
+    const cfg = this.getLevelConfig();
+    if (resetScore) {
+      this.score = 0;
+    }
+
+    this.timeLimit = cfg.timeLimit;
+    this.timeRemaining = cfg.timeLimit;
+    this.warn30Fired = false;
+    this.warn15Fired = false;
+    this.warn5Fired = false;
+    this.lastTickSecond = 6;
+
     this.missionIndex = 0;
     this.manualDistance = 0;
     this.prevShipX = shipStartX;
@@ -225,10 +245,40 @@ export class MissionSystem {
    */
   update(dt, { ship, controls, autoCruise, cargoCount, stability }) {
     if (this.levelFinished) {
-      return { progress: 1, highlight: null, dockHint: '' };
+      return { progress: 1, highlight: null, dockHint: '', warningStage: 0 };
     }
 
     const cfg = this.getLevelConfig();
+
+    // Update countdown clock & 30s / 15s / 5s warning thresholds
+    this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+    if (this.timeRemaining <= 30 && !this.warn30Fired) {
+      this.warn30Fired = true;
+      this.sound.playTimeWarning(30);
+      this.onToast('⚠ 30 SECONDS REMAINING!', true);
+    }
+    if (this.timeRemaining <= 15 && !this.warn15Fired) {
+      this.warn15Fired = true;
+      this.sound.playTimeWarning(15);
+      this.onToast('⚠ 15 SECONDS LEFT! HEAD TO PORT!', true);
+    }
+    if (this.timeRemaining <= 5 && !this.warn5Fired) {
+      this.warn5Fired = true;
+      this.onToast('🚨 FINAL 5 SECONDS!', true);
+    }
+    if (this.timeRemaining <= 5 && this.timeRemaining > 0) {
+      const wholeSec = Math.ceil(this.timeRemaining);
+      if (wholeSec < this.lastTickSecond) {
+        this.lastTickSecond = wholeSec;
+        this.sound.playCountdownTick();
+      }
+    }
+
+    if (this.timeRemaining <= 0) {
+      this._failLevel(cargoCount, stability);
+      return { progress: 0, highlight: null, dockHint: '', warningStage: 3 };
+    }
+
     const mission = this.getCurrentMission();
     let progress = 0;
     let dockHint = '';
@@ -270,8 +320,8 @@ export class MissionSystem {
 
       const inPortZone = ship.x >= startX && ship.x <= endX;
       const safeSpeed = Math.abs(ship.vx) <= 58;
-      const minCargo = this.currentLevel === 2 ? 5 : 1;
-      const minStab = this.currentLevel === 2 ? 65 : 50;
+      const minCargo = cfg.requiredCargo;
+      const minStab = cfg.minStability;
 
       if (inPortZone) {
         if (cargoCount < minCargo) {
@@ -293,12 +343,35 @@ export class MissionSystem {
       }
     }
 
+    let warningStage = 0;
+    if (this.timeRemaining <= 5) warningStage = 3;
+    else if (this.timeRemaining <= 15) warningStage = 2;
+    else if (this.timeRemaining <= 30) warningStage = 1;
+
     return {
       progress,
       highlight: mission.highlight,
       dockHint,
       portDistance: Math.max(0, Math.round(cfg.portZone.dockX - ship.x)),
+      warningStage,
     };
+  }
+
+  _failLevel(cargoCount, stability) {
+    this.levelFinished = true;
+    const cfg = this.getLevelConfig();
+    if (this.onLevelFailed) {
+      this.onLevelFailed({
+        levelId: this.currentLevel,
+        levelName: cfg.name,
+        reason: 'Countdown expired before all balanced containers reached port.',
+        cargoCount,
+        requiredCargo: cfg.requiredCargo,
+        stability,
+        missionProgress: `${this.getMissionDisplayNumber()} / ${this.getTotalMissions()}`,
+        totalScore: this.score,
+      });
+    }
   }
 
   _finishLevel(cargoCount, stability) {
@@ -306,11 +379,19 @@ export class MissionSystem {
     const mission = this.getCurrentMission();
     const cargoBonus = cargoCount * 90;
     const stabilityBonus = Math.round(stability * 4);
-    this.score += mission.reward + cargoBonus + stabilityBonus;
+    const speedBonus =
+      Math.round(this.timeRemaining * 14) +
+      (this.timeRemaining >= this.timeLimit * 0.4
+        ? 300
+        : this.timeRemaining >= this.timeLimit * 0.2
+          ? 150
+          : 0);
+
+    this.score += mission.reward + cargoBonus + stabilityBonus + speedBonus;
 
     let stars = 1;
-    if (stability >= 65 && cargoCount >= 4) stars = 2;
-    if (stability >= 82 && cargoCount >= 5) stars = 3;
+    if (stability >= 65 && this.timeRemaining >= 10) stars = 2;
+    if (stability >= 80 && cargoCount >= 4 && this.timeRemaining >= this.timeLimit * 0.22) stars = 3;
 
     let unlockedNew = false;
     if (this.currentLevel === 1 && this.unlockedLevel < 2) {
@@ -326,6 +407,8 @@ export class MissionSystem {
         stars,
         cargoCount,
         stability,
+        timeRemaining: this.timeRemaining,
+        speedBonus,
         cargoBonus,
         stabilityBonus,
         totalScore: this.score,

@@ -38,6 +38,7 @@ export const GameState = Object.freeze({
   PLAYING: 'PLAYING',
   PAUSED: 'PAUSED',
   LEVEL_COMPLETE: 'LEVEL_COMPLETE',
+  GAME_OVER: 'GAME_OVER',
 });
 
 export const LEVEL_CONFIGS = Object.freeze({
@@ -47,6 +48,9 @@ export const LEVEL_CONFIGS = Object.freeze({
     subtitle: 'Complete 5 harbor cadet missions to earn Open Sea clearance.',
     startX: 620,
     waveScale: 1.0,
+    timeLimit: 120,
+    requiredCargo: 4,
+    minStability: 60,
     portZone: { startX: 5060, endX: 5560, dockX: 5310 },
   },
   2: {
@@ -55,6 +59,9 @@ export const LEVEL_CONFIGS = Object.freeze({
     subtitle: 'Heavy ocean swells! Deliver 5+ balanced containers to the East Terminal.',
     startX: 520,
     waveScale: 1.38,
+    timeLimit: 105,
+    requiredCargo: 5,
+    minStability: 65,
     portZone: { startX: 6150, endX: 6650, dockX: 6400 },
   },
 });

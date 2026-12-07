@@ -117,7 +117,8 @@ export class GameEngine {
     this.missions = new MissionSystem(
       this.sound,
       (msg, isErr) => this._showToast(msg, isErr),
-      (summary) => this._handleLevelComplete(summary)
+      (summary) => this._handleLevelComplete(summary),
+      (summary) => this._handleLevelFailed(summary)
     );
     this.input = new InputController(document.getElementById('touch-bar'));
 
@@ -126,7 +127,13 @@ export class GameEngine {
     this.forceTouchBar = false;
     this.showTelemetry = false;
     this.hudHidden = false;
-    this._missionState = { progress: 0, highlight: 'controls', dockHint: '', portDistance: 4690 };
+    this._missionState = {
+      progress: 0,
+      highlight: 'controls',
+      dockHint: '',
+      portDistance: 4690,
+      warningStage: 0,
+    };
 
     this.fps = 60;
     this.frameMs = 16.6;
@@ -145,6 +152,10 @@ export class GameEngine {
     this.hudSpeed = document.getElementById('hud-speed');
     this.hudHeading = document.getElementById('hud-heading');
     this.hudCargo = document.getElementById('hud-cargo');
+    this.hudTimerCard = document.getElementById('hud-timer-card');
+    this.hudTimerText = document.getElementById('hud-timer-text');
+    this.hudTimerBar = document.getElementById('hud-timer-bar');
+    this.timerVignette = document.getElementById('timer-vignette');
     this.hudScore = document.getElementById('hud-score');
     this.hudMission = document.getElementById('hud-mission');
     this.hudStabilityCard = document.getElementById('hud-stability-card');
@@ -170,6 +181,11 @@ export class GameEngine {
     this.telemetryCamera = document.getElementById('telemetry-camera');
     this.telemetryCulled = document.getElementById('telemetry-culled');
     this.pauseOverlay = document.getElementById('pause-overlay');
+    this.gameOverOverlay = document.getElementById('game-over-overlay');
+    this.gameoverReason = document.getElementById('gameover-reason');
+    this.gameoverStats = document.getElementById('gameover-stats');
+    this.btnRetryLevel = document.getElementById('btn-retry-level');
+    this.btnRestartCampaign = document.getElementById('btn-restart-campaign');
     this.levelCompleteOverlay = document.getElementById('level-complete-overlay');
     this.completeEyebrow = document.getElementById('complete-eyebrow');
     this.completeTitle = document.getElementById('complete-title');
@@ -183,6 +199,7 @@ export class GameEngine {
     this.btnSound = document.getElementById('btn-sound');
     this.btnTouchToggle = document.getElementById('btn-touch-toggle');
     this.btnPause = document.getElementById('btn-pause');
+    this.btnRestart = document.getElementById('btn-restart');
     this.btnTelemetry = document.getElementById('btn-telemetry');
     this._toastTimer = null;
   }
@@ -201,12 +218,16 @@ export class GameEngine {
     this.btnSound.addEventListener('click', () => this._toggleSound());
     this.btnTouchToggle.addEventListener('click', () => this._toggleTouchBar());
     this.btnPause.addEventListener('click', () => this._togglePause());
+    this.btnRestart.addEventListener('click', () => this.restartCurrentLevel());
     document.getElementById('btn-resume').addEventListener('click', () => this._togglePause());
+    document.getElementById('btn-restart-pause').addEventListener('click', () => this.restartCurrentLevel());
     this.btnTelemetry.addEventListener('click', () => this._toggleTelemetry());
     document.getElementById('btn-restock').addEventListener('click', () => this.cargo.restockBay());
     document.getElementById('btn-clear-deck').addEventListener('click', () => this.cargo.clearDeck());
-    this.btnNextLevel.addEventListener('click', () => this.startLevel(2));
-    this.btnReplayLevel.addEventListener('click', () => this.startLevel(this.missions.currentLevel));
+    this.btnNextLevel.addEventListener('click', () => this.startLevel(2, false));
+    this.btnReplayLevel.addEventListener('click', () => this.restartCurrentLevel());
+    this.btnRetryLevel.addEventListener('click', () => this.restartCurrentLevel());
+    this.btnRestartCampaign.addEventListener('click', () => this.startLevel(1, true));
 
     this._bindCargoPointerEvents();
     this.startLevel(1);
@@ -215,7 +236,11 @@ export class GameEngine {
     this._rafId = requestAnimationFrame((ts) => this._loop(ts));
   }
 
-  startLevel(levelId) {
+  restartCurrentLevel() {
+    this.startLevel(this.missions.currentLevel, this.missions.currentLevel === 1);
+  }
+
+  startLevel(levelId, resetScore = false) {
     const targetLevel = levelId === 2 && this.missions.unlockedLevel >= 2 ? 2 : 1;
     const cfg = LEVEL_CONFIGS[targetLevel];
 
@@ -225,6 +250,9 @@ export class GameEngine {
     this.btnCruise.classList.remove('active');
     this.pauseOverlay.classList.add('hidden');
     this.levelCompleteOverlay.classList.add('hidden');
+    this.gameOverOverlay.classList.add('hidden');
+    this.timerVignette.classList.add('hidden');
+    this.timerVignette.classList.remove('critical-5');
     this.btnPause.textContent = 'PAUSE';
 
     this.confetti.clear();
@@ -236,11 +264,12 @@ export class GameEngine {
     this.ship.visualFacing = 1;
     this.environment.setWaveScale(cfg.waveScale);
     this.cargo.resetForLevel(targetLevel);
-    this.missions.startLevel(targetLevel, cfg.startX);
+    this.missions.startLevel(targetLevel, cfg.startX, resetScore);
     this.camera.snapTo(this.ship.x);
 
     this._updateLevelButton();
-    this._showToast(`LEVEL ${targetLevel}: ${cfg.name}`);
+    this._updateHUD();
+    this._showToast(`LEVEL ${targetLevel}: ${cfg.name} (${cfg.timeLimit}s)`);
   }
 
   _handleLevelSwitch() {
@@ -287,10 +316,11 @@ export class GameEngine {
 
     this.completeUnlockBadge.classList.toggle('hidden', !summary.unlockedLevel2);
     this.btnNextLevel.classList.toggle('hidden', summary.levelId >= 2);
+    this.timerVignette.classList.add('hidden');
 
     this.completeStats.innerHTML = [
-      ['CARGO DELIVERED', `${summary.cargoCount} CONTAINERS`],
-      ['FINAL STABILITY', `${summary.stability}%`],
+      ['TIME REMAINING', `${summary.timeRemaining.toFixed(1)} s`],
+      ['SPEED BONUS', `+${summary.speedBonus}`],
       ['CARGO + STAB BONUS', `+${summary.cargoBonus + summary.stabilityBonus}`],
       ['TOTAL SCORE', `${summary.totalScore}`],
     ]
@@ -304,6 +334,31 @@ export class GameEngine {
       .join('');
 
     this.levelCompleteOverlay.classList.remove('hidden');
+  }
+
+  _handleLevelFailed(summary) {
+    this.state = GameState.GAME_OVER;
+    this.sound.playGameOver();
+    this._clearAllHighlights();
+    this.timerVignette.classList.add('hidden');
+
+    this.gameoverReason.textContent = summary.reason;
+    this.gameoverStats.innerHTML = [
+      ['LEVEL', `${summary.levelId} · ${summary.levelName}`],
+      ['MISSIONS', summary.missionProgress],
+      ['CARGO ON DECK', `${summary.cargoCount} / ${summary.requiredCargo}`],
+      ['SCORE', `${summary.totalScore}`],
+    ]
+      .map(
+        ([label, val]) => `
+        <div class="complete-stat">
+          <span class="complete-stat-label">${label}</span>
+          <span class="complete-stat-val">${val}</span>
+        </div>`
+      )
+      .join('');
+
+    this.gameOverOverlay.classList.remove('hidden');
   }
 
   _bindCargoPointerEvents() {
@@ -363,7 +418,7 @@ export class GameEngine {
   }
 
   _togglePause() {
-    if (this.state === GameState.LEVEL_COMPLETE) return;
+    if (this.state === GameState.LEVEL_COMPLETE || this.state === GameState.GAME_OVER) return;
     this.state = this.state === GameState.PLAYING ? GameState.PAUSED : GameState.PLAYING;
     this.pauseOverlay.classList.toggle('hidden', this.state !== GameState.PAUSED);
     this.btnPause.textContent = this.state === GameState.PAUSED ? 'RESUME' : 'PAUSE';
@@ -400,7 +455,7 @@ export class GameEngine {
 
     if (this.state === GameState.PLAYING) {
       this._update(dt);
-    } else if (this.state === GameState.LEVEL_COMPLETE) {
+    } else if (this.state === GameState.LEVEL_COMPLETE || this.state === GameState.GAME_OVER) {
       this.environment.update(dt, this.camera);
       this.particles.update(dt);
       this.confetti.update(dt);
@@ -422,6 +477,9 @@ export class GameEngine {
   _processHotkeys() {
     if (this.input.wasPressed('KeyP') || this.input.wasPressed('Escape')) {
       this._togglePause();
+    }
+    if (this.input.wasPressed('KeyR')) {
+      this.restartCurrentLevel();
     }
     if (this.input.wasPressed('KeyC')) {
       this._toggleCruise();
@@ -680,6 +738,40 @@ export class GameEngine {
       this.hudZone.textContent = 'OPEN OCEAN';
     }
     this._updateMissionHUD();
+    this._updateTimerHUD();
+  }
+
+  _updateTimerHUD() {
+    const rem = this.missions.timeRemaining;
+    const limit = Math.max(1, this.missions.timeLimit);
+    const pct = Math.max(0, Math.min(100, (rem / limit) * 100));
+
+    if (this.hudTimerText) {
+      if (rem < 10) {
+        this.hudTimerText.textContent = `${rem.toFixed(1)} s`;
+      } else {
+        const whole = Math.ceil(rem);
+        const mins = String(Math.floor(whole / 60)).padStart(2, '0');
+        const secs = String(whole % 60).padStart(2, '0');
+        this.hudTimerText.textContent = `${mins}:${secs}`;
+      }
+    }
+
+    if (this.hudTimerBar) {
+      this.hudTimerBar.style.width = `${pct.toFixed(1)}%`;
+    }
+
+    if (this.hudTimerCard) {
+      this.hudTimerCard.classList.toggle('warn-30', rem <= 30 && rem > 15);
+      this.hudTimerCard.classList.toggle('warn-15', rem <= 15 && rem > 5);
+      this.hudTimerCard.classList.toggle('critical-5', rem <= 5);
+    }
+
+    if (this.timerVignette) {
+      const showVignette = this.state === GameState.PLAYING && rem <= 15;
+      this.timerVignette.classList.toggle('hidden', !showVignette);
+      this.timerVignette.classList.toggle('critical-5', rem <= 5);
+    }
   }
 
   _updateFPS(rawDt) {

@@ -853,3 +853,96 @@ kbd {
   gap: 10px;
   flex-wrap: wrap;
 }
+
+/* Countdown Timer HUD & Warning Effects */
+.timer-badge {
+  min-width: 138px;
+  gap: 4px;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.timer-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  transition: width 100ms linear, background 180ms ease;
+}
+
+.timer-badge.warn-30 {
+  border-color: rgba(251, 191, 36, 0.8);
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.35);
+}
+
+.timer-badge.warn-30 .timer-fill {
+  background: linear-gradient(90deg, #d97706, #fbbf24);
+}
+
+.timer-badge.warn-15 {
+  border-color: rgba(249, 115, 22, 0.9);
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.5);
+  animation: timerPulse 0.9s ease-in-out infinite;
+}
+
+.timer-badge.warn-15 .timer-fill {
+  background: linear-gradient(90deg, #ea580c, #fb923c);
+}
+
+.timer-badge.critical-5 {
+  border-color: rgba(244, 63, 94, 0.95);
+  box-shadow: 0 0 24px rgba(244, 63, 94, 0.72);
+  animation: timerPulse 0.45s ease-in-out infinite;
+}
+
+.timer-badge.critical-5 .timer-fill {
+  background: linear-gradient(90deg, #e11d48, #fb7185);
+}
+
+.timer-badge.critical-5 .badge-value {
+  color: #fda4af;
+}
+
+@keyframes timerPulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
+.timer-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  box-shadow: inset 0 0 90px rgba(244, 63, 94, 0.52);
+  animation: vignetteBeat 0.9s ease-in-out infinite;
+}
+
+.timer-vignette.critical-5 {
+  box-shadow: inset 0 0 135px rgba(244, 63, 94, 0.82);
+  animation-duration: 0.45s;
+}
+
+@keyframes vignetteBeat {
+  0%, 100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.gameover-card {
+  border-color: rgba(244, 63, 94, 0.65);
+}
+
+.danger-eyebrow {
+  color: #fb7185;
+}
+
+.gameover-reason {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  margin-bottom: 16px;
+}
