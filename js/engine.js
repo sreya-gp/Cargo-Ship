@@ -3,6 +3,8 @@ import { Camera2D } from './camera.js';
 import { CanvasRenderer } from './renderer.js';
 import { EnvironmentSystem } from './environment.js';
 import { CargoShipEntity, ShipParticleSystem } from './ship.js';
+import { SoundSystem } from './audio.js';
+import { CargoContainerSystem } from './cargo.js';
 
 /**
  * Handles keyboard and responsive touch input for side-scrolling navigation.
@@ -102,8 +104,12 @@ export class GameEngine {
     this.renderer = new CanvasRenderer(this.canvas);
     this.camera = new Camera2D();
     this.environment = new EnvironmentSystem();
-    this.particles = new ShipParticleSystem(280);
+    this.particles = new ShipParticleSystem(360);
+    this.sound = new SoundSystem();
     this.ship = new CargoShipEntity(620);
+    this.cargo = new CargoContainerSystem(this.sound, this.particles, (msg, isErr) =>
+      this._showToast(msg, isErr)
+    );
     this.input = new InputController(document.getElementById('touch-bar'));
 
     this.state = GameState.PLAYING;
@@ -128,18 +134,23 @@ export class GameEngine {
     this.touchBar = document.getElementById('touch-bar');
     this.hudSpeed = document.getElementById('hud-speed');
     this.hudHeading = document.getElementById('hud-heading');
+    this.hudCargo = document.getElementById('hud-cargo');
     this.hudZone = document.getElementById('hud-zone');
     this.hudDistance = document.getElementById('hud-distance');
     this.hudRouteFill = document.getElementById('hud-route-fill');
+    this.cargoToast = document.getElementById('cargo-toast');
+    this.cargoStagingBar = document.getElementById('cargo-staging-bar');
     this.telemetryPanel = document.getElementById('telemetry-panel');
     this.telemetryFps = document.getElementById('telemetry-fps');
     this.telemetryCamera = document.getElementById('telemetry-camera');
     this.telemetryCulled = document.getElementById('telemetry-culled');
     this.pauseOverlay = document.getElementById('pause-overlay');
     this.btnCruise = document.getElementById('btn-cruise');
+    this.btnSound = document.getElementById('btn-sound');
     this.btnTouchToggle = document.getElementById('btn-touch-toggle');
     this.btnPause = document.getElementById('btn-pause');
     this.btnTelemetry = document.getElementById('btn-telemetry');
+    this._toastTimer = null;
   }
 
   init() {
@@ -150,13 +161,54 @@ export class GameEngine {
     this.camera.snapTo(this.ship.x);
 
     this.btnCruise.addEventListener('click', () => this._toggleCruise());
+    this.btnSound.addEventListener('click', () => this._toggleSound());
     this.btnTouchToggle.addEventListener('click', () => this._toggleTouchBar());
     this.btnPause.addEventListener('click', () => this._togglePause());
     document.getElementById('btn-resume').addEventListener('click', () => this._togglePause());
     this.btnTelemetry.addEventListener('click', () => this._toggleTelemetry());
+    document.getElementById('btn-restock').addEventListener('click', () => this.cargo.restockBay());
+    document.getElementById('btn-clear-deck').addEventListener('click', () => this.cargo.clearDeck());
+
+    this._bindCargoPointerEvents();
 
     this._lastTime = performance.now();
     this._rafId = requestAnimationFrame((ts) => this._loop(ts));
+  }
+
+  _bindCargoPointerEvents() {
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.state !== GameState.PLAYING) return;
+      this.cargo.handleCanvasPointerDown(e.clientX, e.clientY, this.camera, this.ship);
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      this.cargo.handlePointerMove(e.clientX, e.clientY);
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      this.cargo.handlePointerUp(e.clientX, e.clientY, this.camera, this.ship);
+    });
+
+    window.addEventListener('pointercancel', (e) => {
+      this.cargo.handlePointerUp(e.clientX, e.clientY, this.camera, this.ship);
+    });
+  }
+
+  _toggleSound() {
+    const muted = this.sound.toggleMute();
+    this.btnSound.textContent = muted ? 'SOUND: OFF' : 'SOUND: ON';
+    this.btnSound.classList.toggle('active', !muted);
+  }
+
+  _showToast(message, isError = false) {
+    if (!this.cargoToast) return;
+    this.cargoToast.textContent = message;
+    this.cargoToast.classList.toggle('error', isError);
+    this.cargoToast.classList.remove('hidden');
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
+      this.cargoToast.classList.add('hidden');
+    }, 1800);
   }
 
   _handleResize() {
@@ -195,6 +247,9 @@ export class GameEngine {
     this.hudHidden = !this.hudHidden;
     this.hudBar.classList.toggle('hidden', this.hudHidden);
     this.hudFooter.classList.toggle('hidden', this.hudHidden);
+    if (this.cargoStagingBar) {
+      this.cargoStagingBar.classList.toggle('hidden', this.hudHidden);
+    }
     const showTouch = (this.input.isTouchCapable() || this.forceTouchBar) && !this.hudHidden;
     this.touchBar.classList.toggle('hidden', !showTouch);
   }
@@ -230,6 +285,9 @@ export class GameEngine {
     if (this.input.wasPressed('KeyT')) {
       this._toggleTouchBar();
     }
+    if (this.input.wasPressed('KeyM')) {
+      this._toggleSound();
+    }
     if (this.input.wasPressed('F3')) {
       this._toggleTelemetry();
     }
@@ -251,7 +309,8 @@ export class GameEngine {
       : controls;
 
     this.environment.update(dt, this.camera);
-    this.ship.update(dt, activeControls, this.environment, this.particles);
+    this.ship.update(dt, activeControls, this.environment, this.particles, this.cargo.getTotalWeight());
+    this.cargo.update(dt, this.camera, this.ship);
 
     // Loop voyage gracefully in auto-cruise when reaching the far horizon
     if (this.autoCruise && this.ship.x > WORLD_CONFIG.width - 380) {
@@ -275,11 +334,14 @@ export class GameEngine {
 
     // Hero G0269 Cargo Ship & wakes sitting in the active ocean plane
     particles.renderBehindShip(renderer, camera);
-    ship.render(renderer, camera, environment.time);
+    ship.render(renderer, camera, environment.time, this.cargo);
     particles.renderInFrontOfShip(renderer, camera);
 
     // Layer 5 (Foreground multi-frequency ocean waves, sunlight reflections, buoys & mist)
     environment.renderForegroundLayer(renderer, camera);
+
+    // Actively dragged container above the entire scene
+    this.cargo.renderDraggedContainer(renderer, ship.scale);
 
     renderer.endFrame();
 
@@ -298,6 +360,10 @@ export class GameEngine {
       this.hudHeading.textContent = 'TURNING';
     } else {
       this.hudHeading.textContent = this.ship.targetFacing >= 0 ? 'EASTBOUND' : 'WESTBOUND';
+    }
+
+    if (this.hudCargo) {
+      this.hudCargo.textContent = `${this.cargo.deckContainers.length} BOX · ${this.cargo.getTotalWeight()} t`;
     }
 
     const pct = Math.max(0, Math.min(100, (this.ship.x / WORLD_CONFIG.width) * 100));

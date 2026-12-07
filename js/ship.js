@@ -145,27 +145,18 @@ export class CargoShipEntity {
     this.isTurning = false;
     this.pitch = 0;
     this.turnHeel = 0;
+    this.draftY = 0;
+    this.impactDip = 0;
+    this.impactVel = 0;
 
     this.smokeTimer = 0;
     this.wakeTimer = 0;
     this.turnSplashTimer = 0;
-
-    this.deckContainers = this._buildDeckManifest();
   }
 
-  _buildDeckManifest() {
-    const manifest = [];
-    for (let col = 0; col < 5; col++) {
-      const tiers = col === 2 ? 3 : col % 2 === 0 ? 3 : 2;
-      for (let tier = 0; tier < tiers; tier++) {
-        manifest.push({
-          col,
-          tier,
-          color: PALETTE.containerColors[(col * 2 + tier) % PALETTE.containerColors.length],
-        });
-      }
-    }
-    return manifest;
+  addCargoImpact(weight = 24) {
+    // Heavier containers depress the hull into the water briefly with spring rebound
+    this.impactVel += Math.min(72, 22 + weight * 1.15);
   }
 
   /**
@@ -173,8 +164,9 @@ export class CargoShipEntity {
    * @param {{ steerX: number, steerY: number, brake: boolean }} controls
    * @param {object} environment
    * @param {ShipParticleSystem} particles
+   * @param {number} cargoWeight
    */
-  update(dt, controls, environment, particles) {
+  update(dt, controls, environment, particles, cargoWeight = 0) {
     const { steerX, steerY, brake } = controls;
 
     // 1. Update heading target & smooth turning interpolation
@@ -239,9 +231,17 @@ export class CargoShipEntity {
     const targetHeel = this.isTurning ? Math.sin((1 - Math.abs(this.visualFacing)) * Math.PI) * 0.06 : 0;
     this.turnHeel += (targetHeel - this.turnHeel) * Math.min(1, dt * 7);
 
+    const targetDraft = Math.min(7, cargoWeight * 0.032);
+    this.draftY += (targetDraft - this.draftY) * Math.min(1, dt * 3);
+
+    // Damped spring impact dip from container placement
+    const springForce = -this.impactDip * 36 - this.impactVel * 5.2;
+    this.impactVel += springForce * dt;
+    this.impactDip += this.impactVel * dt;
+
     const horizonY = window.innerHeight * WORLD_CONFIG.horizonRatio;
     const lanePixelOffset = this.laneOffset * 26;
-    this.y = horizonY + 42 + lanePixelOffset + waveHeight * 0.9;
+    this.y = horizonY + 42 + lanePixelOffset + waveHeight * 0.9 + this.draftY + this.impactDip;
 
     // 5. Funnel smoke, propeller wake, bow spray, and turning ripples
     this._emitParticles(dt, speedRatio, brake, environment.time, particles);
@@ -336,7 +336,7 @@ export class CargoShipEntity {
     }
   }
 
-  render(renderer, camera, time) {
+  render(renderer, camera, time, cargoSystem = null) {
     const { ctx } = renderer;
     const sx = camera.worldToScreenX(this.x, 1.0);
     const sy = this.y + camera.swayY;
@@ -355,20 +355,9 @@ export class CargoShipEntity {
     ctx.scale(flipScaleX * this.scale, this.scale);
     ctx.rotate(this.pitch + this.turnHeel);
 
-    // 1. Stacked shipping containers on main deck
-    const deckY = -12;
-    for (const box of this.deckContainers) {
-      const bx = -56 + box.col * 34;
-      const by = deckY - (box.tier + 1) * 14;
-      ctx.fillStyle = box.color;
-      ctx.fillRect(bx, by, 32, 13);
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
-      ctx.fillRect(bx, by, 32, 2.5);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
-      for (let r = 5; r < 30; r += 6) {
-        ctx.fillRect(bx + r, by + 3, 1.5, 8);
-      }
+    // 1. Interactive Stacked Cargo Containers + Snap Ghost on Main Deck
+    if (cargoSystem) {
+      cargoSystem.renderOnShipDeck(ctx, dir);
     }
 
     // 2. Aft Bridge Superstructure & Funnel

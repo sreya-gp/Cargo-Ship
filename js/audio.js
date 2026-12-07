@@ -1,0 +1,125 @@
+/**
+ * Procedural Web Audio sound effects for cargo crane pickup, snapping placement, and alerts.
+ */
+export class SoundSystem {
+  constructor() {
+    this.ctx = null;
+    this.masterGain = null;
+    this.muted = false;
+  }
+
+  unlock() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : 0.55;
+      this.masterGain.connect(this.ctx.destination);
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  setMuted(muted) {
+    this.muted = muted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.55, this.ctx.currentTime, 0.03);
+    }
+  }
+
+  toggleMute() {
+    this.setMuted(!this.muted);
+    return this.muted;
+  }
+
+  playPickup() {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.11);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  /**
+   * Plays a metallic container latch + weighted deck thud scaled by container span (1..3).
+   */
+  playSnap(span = 1) {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+
+    // Low steel thud
+    const thud = this.ctx.createOscillator();
+    const thudGain = this.ctx.createGain();
+    const baseFreq = span === 3 ? 88 : span === 2 ? 108 : 132;
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(baseFreq, now);
+    thud.frequency.exponentialRampToValueAtTime(36, now + 0.18);
+
+    thudGain.gain.setValueAtTime(0.001, now);
+    thudGain.gain.linearRampToValueAtTime(0.28, now + 0.015);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+
+    thud.connect(thudGain);
+    thudGain.connect(this.masterGain);
+    thud.start(now);
+    thud.stop(now + 0.22);
+
+    // Metallic twist-lock chime
+    const lock = this.ctx.createOscillator();
+    const lockGain = this.ctx.createGain();
+    lock.type = 'triangle';
+    lock.frequency.setValueAtTime(520 + (3 - span) * 80, now + 0.03);
+    lock.frequency.setValueAtTime(780 + (3 - span) * 90, now + 0.08);
+
+    lockGain.gain.setValueAtTime(0.001, now + 0.03);
+    lockGain.gain.linearRampToValueAtTime(0.12, now + 0.045);
+    lockGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+    lock.connect(lockGain);
+    lockGain.connect(this.masterGain);
+    lock.start(now + 0.03);
+    lock.stop(now + 0.24);
+  }
+
+  playInvalid() {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(165, now);
+    osc.frequency.linearRampToValueAtTime(115, now + 0.16);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.12, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+}

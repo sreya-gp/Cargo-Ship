@@ -26,6 +26,10 @@
           <span id="hud-heading" class="badge-value">EASTBOUND</span>
         </div>
         <div class="hud-badge">
+          <span class="badge-label">CARGO LOAD</span>
+          <span id="hud-cargo" class="badge-value">132 t</span>
+        </div>
+        <div class="hud-badge">
           <span class="badge-label">SECTOR</span>
           <span id="hud-zone" class="badge-value">INDUSTRIAL HARBOR</span>
         </div>
@@ -34,6 +38,9 @@
       <div class="hud-cluster hud-controls">
         <button id="btn-cruise" class="hud-btn active" type="button" title="Toggle Auto-Cruise / Manual Helm (C)">
           AUTO-CRUISE: ON
+        </button>
+        <button id="btn-sound" class="hud-btn active" type="button" title="Toggle Placement Audio (M)">
+          SOUND: ON
         </button>
         <button id="btn-touch-toggle" class="hud-btn" type="button" title="Show/Hide On-Screen Touch Controls (T)">
           TOUCH
@@ -46,6 +53,21 @@
         </button>
       </div>
     </header>
+
+    <!-- Cargo Toast Notification -->
+    <div id="cargo-toast" class="cargo-toast hidden" role="status"></div>
+
+    <!-- Interactive Dockside Cargo Staging Bay -->
+    <section id="cargo-staging-bar" class="cargo-staging-bar" aria-label="Dockside Cargo Container Staging Bay">
+      <div class="staging-header">
+        <span class="staging-title">CRANE STAGING BAY · DRAG CONTAINERS ONTO SHIP DECK</span>
+        <div class="staging-actions">
+          <button id="btn-restock" class="staging-btn" type="button">RESTOCK</button>
+          <button id="btn-clear-deck" class="staging-btn danger" type="button">CLEAR DECK</button>
+        </div>
+      </div>
+      <div id="cargo-staging-items" class="cargo-staging-items"></div>
+    </section>
 
     <!-- Bottom Controls Guide & Progress Track -->
     <footer id="hud-footer" class="hud-footer">
