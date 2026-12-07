@@ -17,6 +17,11 @@ export class EnvironmentSystem {
     this.containerStacks = [];
     this.buoys = [];
     this.sunScreenRatioX = 0.66;
+    this.waveScale = 1.0;
+  }
+
+  setWaveScale(scale) {
+    this.waveScale = scale;
   }
 
   initialize() {
@@ -144,9 +149,10 @@ export class EnvironmentSystem {
    */
   getWaveHeight(worldX, time = this.time) {
     return (
-      Math.sin(worldX * 0.011 + time * 1.9) * 8.5 +
-      Math.cos(worldX * 0.023 - time * 1.35) * 4.2 +
-      Math.sin(worldX * 0.041 + time * 2.7) * 2.1
+      (Math.sin(worldX * 0.011 + time * 1.9) * 8.5 +
+        Math.cos(worldX * 0.023 - time * 1.35) * 4.2 +
+        Math.sin(worldX * 0.041 + time * 2.7) * 2.1) *
+      this.waveScale
     );
   }
 
@@ -212,7 +218,7 @@ export class EnvironmentSystem {
       fillTop: '#0d5b86',
       fillBottom: '#073c5c',
       crestColor: 'rgba(186, 230, 253, 0.35)',
-      ampScale: 0.72,
+      ampScale: 0.72 * this.waveScale,
       freqScale: 0.85,
       speedScale: 0.8,
       phaseOffset: 1.4,
@@ -230,7 +236,7 @@ export class EnvironmentSystem {
       fillTop: 'rgba(12, 86, 126, 0.86)',
       fillBottom: PALETTE.oceanDeep,
       crestColor: 'rgba(224, 242, 254, 0.55)',
-      ampScale: 1.0,
+      ampScale: 1.0 * this.waveScale,
       freqScale: 1.0,
       speedScale: 1.0,
       phaseOffset: 0,
@@ -246,7 +252,7 @@ export class EnvironmentSystem {
       fillTop: 'rgba(7, 53, 83, 0.92)',
       fillBottom: '#031d30',
       crestColor: 'rgba(255, 237, 213, 0.32)',
-      ampScale: 1.32,
+      ampScale: 1.32 * this.waveScale,
       freqScale: 0.76,
       speedScale: 1.25,
       phaseOffset: 2.8,
@@ -255,6 +261,77 @@ export class EnvironmentSystem {
 
     // Subtle foreground sunlight haze wash
     this._renderSunHazeOverlay(renderer, horizonY);
+  }
+
+  /**
+   * Renders the destination Delivery Port Terminal in active 1.0x world space.
+   */
+  renderTargetPort(renderer, camera, portZone, dockProgress = 0, label = 'TARGET PORT') {
+    if (!portZone) return;
+    if (!camera.isVisible(portZone.dockX, 460, 1.0)) return;
+
+    const { ctx } = renderer;
+    const horizonY = renderer.getHorizonY() + camera.swayY;
+    const sx = camera.worldToScreenX(portZone.dockX, 1.0);
+    const pierY = horizonY + 18;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.2);
+
+    ctx.save();
+
+    // Concrete terminal pier
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(sx - 230, pierY - 12, 460, 26);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(sx - 230, pierY - 14, 460, 4);
+
+    // Mooring pilings
+    ctx.fillStyle = '#0f172a';
+    for (let ox = -210; ox <= 210; ox += 70) {
+      ctx.fillRect(sx + ox - 5, pierY + 14, 10, 34);
+    }
+
+    // Delivery port crane + waiting stack
+    this._drawPortCrane(ctx, sx + 95, pierY - 14, {
+      height: 210,
+      boomLen: 145,
+      color: '#059669',
+      trolleyPhase: 1.2,
+      trolleySpeed: 0.55,
+    });
+
+    // Illuminated TARGET PORT gantry sign
+    ctx.fillStyle = '#0f172a';
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2;
+    ctx.fillRect(sx - 130, pierY - 78, 170, 34);
+    ctx.strokeRect(sx - 130, pierY - 78, 170, 34);
+
+    ctx.fillStyle = '#34d399';
+    ctx.font = '700 13px "Cascadia Code", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, sx - 45, pierY - 56);
+
+    // Glowing emerald mooring berth zone on the water
+    const berthWidth = portZone.endX - portZone.startX;
+    const berthX = camera.worldToScreenX(portZone.startX, 1.0);
+    ctx.fillStyle = `rgba(52, 211, 153, ${0.12 + pulse * 0.12})`;
+    ctx.strokeStyle = `rgba(52, 211, 153, ${0.55 + pulse * 0.35})`;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([10, 6]);
+    ctx.fillRect(berthX, pierY + 22, berthWidth, 44);
+    ctx.strokeRect(berthX, pierY + 22, berthWidth, 44);
+    ctx.setLineDash([]);
+
+    // Docking completion bar above berth
+    if (dockProgress > 0.01) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(sx - 70, pierY - 30, 140, 10);
+      ctx.fillStyle = '#34d399';
+      ctx.fillRect(sx - 68, pierY - 28, 136 * Math.min(1, dockProgress), 6);
+    }
+
+    ctx.restore();
+    renderer.countDraw(6);
   }
 
   _renderLayer1SkyAndAtmosphere(renderer, camera, horizonY) {

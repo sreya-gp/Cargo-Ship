@@ -1,4 +1,4 @@
-import { GameState, WORLD_CONFIG } from './config.js';
+import { GameState, LEVEL_CONFIGS, WORLD_CONFIG } from './config.js';
 import { Camera2D } from './camera.js';
 import { CanvasRenderer } from './renderer.js';
 import { EnvironmentSystem } from './environment.js';
@@ -6,6 +6,7 @@ import { CargoShipEntity, ShipParticleSystem } from './ship.js';
 import { SoundSystem } from './audio.js';
 import { CargoContainerSystem } from './cargo.js';
 import { StabilitySystem } from './stability.js';
+import { MissionSystem, ConfettiSystem } from './missions.js';
 
 /**
  * Handles keyboard and responsive touch input for side-scrolling navigation.
@@ -112,13 +113,20 @@ export class GameEngine {
       this._showToast(msg, isErr)
     );
     this.stability = new StabilitySystem();
+    this.confetti = new ConfettiSystem();
+    this.missions = new MissionSystem(
+      this.sound,
+      (msg, isErr) => this._showToast(msg, isErr),
+      (summary) => this._handleLevelComplete(summary)
+    );
     this.input = new InputController(document.getElementById('touch-bar'));
 
     this.state = GameState.PLAYING;
-    this.autoCruise = true;
+    this.autoCruise = false;
     this.forceTouchBar = false;
     this.showTelemetry = false;
     this.hudHidden = false;
+    this._missionState = { progress: 0, highlight: 'controls', dockHint: '', portDistance: 4690 };
 
     this.fps = 60;
     this.frameMs = 16.6;
@@ -137,6 +145,8 @@ export class GameEngine {
     this.hudSpeed = document.getElementById('hud-speed');
     this.hudHeading = document.getElementById('hud-heading');
     this.hudCargo = document.getElementById('hud-cargo');
+    this.hudScore = document.getElementById('hud-score');
+    this.hudMission = document.getElementById('hud-mission');
     this.hudStabilityCard = document.getElementById('hud-stability-card');
     this.hudStabilityText = document.getElementById('hud-stability-text');
     this.hudStabilityBar = document.getElementById('hud-stability-bar');
@@ -146,11 +156,29 @@ export class GameEngine {
     this.hudRouteFill = document.getElementById('hud-route-fill');
     this.cargoToast = document.getElementById('cargo-toast');
     this.cargoStagingBar = document.getElementById('cargo-staging-bar');
+    this.controlsPill = document.querySelector('.controls-pill');
+    this.routeTrackCard = document.querySelector('.route-track-card');
+    this.missionBanner = document.getElementById('mission-banner');
+    this.missionLevelTag = document.getElementById('mission-level-tag');
+    this.missionDots = document.getElementById('mission-dots');
+    this.missionTitle = document.getElementById('mission-title');
+    this.missionInstruction = document.getElementById('mission-instruction');
+    this.missionProgressFill = document.getElementById('mission-progress-fill');
+    this.missionDockHint = document.getElementById('mission-dock-hint');
     this.telemetryPanel = document.getElementById('telemetry-panel');
     this.telemetryFps = document.getElementById('telemetry-fps');
     this.telemetryCamera = document.getElementById('telemetry-camera');
     this.telemetryCulled = document.getElementById('telemetry-culled');
     this.pauseOverlay = document.getElementById('pause-overlay');
+    this.levelCompleteOverlay = document.getElementById('level-complete-overlay');
+    this.completeEyebrow = document.getElementById('complete-eyebrow');
+    this.completeTitle = document.getElementById('complete-title');
+    this.completeStars = document.getElementById('complete-stars');
+    this.completeUnlockBadge = document.getElementById('complete-unlock-badge');
+    this.completeStats = document.getElementById('complete-stats');
+    this.btnNextLevel = document.getElementById('btn-next-level');
+    this.btnReplayLevel = document.getElementById('btn-replay-level');
+    this.btnLevel = document.getElementById('btn-level');
     this.btnCruise = document.getElementById('btn-cruise');
     this.btnSound = document.getElementById('btn-sound');
     this.btnTouchToggle = document.getElementById('btn-touch-toggle');
@@ -164,8 +192,11 @@ export class GameEngine {
     window.addEventListener('resize', () => this._handleResize());
 
     this.environment.initialize(this.renderer.width, this.renderer.height);
-    this.camera.snapTo(this.ship.x);
 
+    this.cargo.onPickup = () => this.missions.notifyContainerPickedUp();
+    this.cargo.onPlace = () => this.missions.notifyContainerPlaced();
+
+    this.btnLevel.addEventListener('click', () => this._handleLevelSwitch());
     this.btnCruise.addEventListener('click', () => this._toggleCruise());
     this.btnSound.addEventListener('click', () => this._toggleSound());
     this.btnTouchToggle.addEventListener('click', () => this._toggleTouchBar());
@@ -174,11 +205,105 @@ export class GameEngine {
     this.btnTelemetry.addEventListener('click', () => this._toggleTelemetry());
     document.getElementById('btn-restock').addEventListener('click', () => this.cargo.restockBay());
     document.getElementById('btn-clear-deck').addEventListener('click', () => this.cargo.clearDeck());
+    this.btnNextLevel.addEventListener('click', () => this.startLevel(2));
+    this.btnReplayLevel.addEventListener('click', () => this.startLevel(this.missions.currentLevel));
 
     this._bindCargoPointerEvents();
+    this.startLevel(1);
 
     this._lastTime = performance.now();
     this._rafId = requestAnimationFrame((ts) => this._loop(ts));
+  }
+
+  startLevel(levelId) {
+    const targetLevel = levelId === 2 && this.missions.unlockedLevel >= 2 ? 2 : 1;
+    const cfg = LEVEL_CONFIGS[targetLevel];
+
+    this.state = GameState.PLAYING;
+    this.autoCruise = false;
+    this.btnCruise.textContent = 'AUTO-CRUISE: OFF';
+    this.btnCruise.classList.remove('active');
+    this.pauseOverlay.classList.add('hidden');
+    this.levelCompleteOverlay.classList.add('hidden');
+    this.btnPause.textContent = 'PAUSE';
+
+    this.confetti.clear();
+    this.particles.clear();
+    this.ship.x = cfg.startX;
+    this.ship.vx = 0;
+    this.ship.laneOffset = 0;
+    this.ship.targetFacing = 1;
+    this.ship.visualFacing = 1;
+    this.environment.setWaveScale(cfg.waveScale);
+    this.cargo.resetForLevel(targetLevel);
+    this.missions.startLevel(targetLevel, cfg.startX);
+    this.camera.snapTo(this.ship.x);
+
+    this._updateLevelButton();
+    this._showToast(`LEVEL ${targetLevel}: ${cfg.name}`);
+  }
+
+  _handleLevelSwitch() {
+    if (this.missions.unlockedLevel < 2) {
+      this.sound.playInvalid();
+      this._showToast('COMPLETE LEVEL 1 TO UNLOCK LEVEL 2', true);
+      return;
+    }
+    const next = this.missions.currentLevel === 1 ? 2 : 1;
+    this.startLevel(next);
+  }
+
+  _updateLevelButton() {
+    if (this.missions.unlockedLevel >= 2) {
+      this.btnLevel.textContent =
+        this.missions.currentLevel === 1 ? 'LVL 1 · GO TO LVL 2' : 'LVL 2 · GO TO LVL 1';
+      this.btnLevel.classList.add('active');
+    } else {
+      this.btnLevel.textContent = 'LVL 1 · L2 🔒';
+      this.btnLevel.classList.remove('active');
+    }
+  }
+
+  _handleLevelComplete(summary) {
+    this.state = GameState.LEVEL_COMPLETE;
+    this.sound.playVictoryFanfare();
+    this.confetti.spawnBurst(this.renderer.width, this.renderer.height, 145);
+    this._clearAllHighlights();
+    this._updateLevelButton();
+
+    this.completeEyebrow.textContent = `${summary.levelName} CLEARED`;
+    this.completeTitle.textContent =
+      summary.levelId === 1 ? 'LEVEL 1 COMPLETE!' : 'OPEN SEA DELIVERED!';
+
+    const starEls = this.completeStars.querySelectorAll('.star');
+    starEls.forEach((el, idx) => {
+      el.classList.remove('earned');
+      // Force reflow so star bounce replays cleanly on repeat runs
+      void el.offsetWidth;
+      if (idx < summary.stars) {
+        el.classList.add('earned');
+      }
+    });
+
+    this.completeUnlockBadge.classList.toggle('hidden', !summary.unlockedLevel2);
+    this.btnNextLevel.classList.toggle('hidden', summary.levelId >= 2);
+
+    this.completeStats.innerHTML = [
+      ['CARGO DELIVERED', `${summary.cargoCount} CONTAINERS`],
+      ['FINAL STABILITY', `${summary.stability}%`],
+      ['CARGO + STAB BONUS', `+${summary.cargoBonus + summary.stabilityBonus}`],
+      ['TOTAL SCORE', `${summary.totalScore}`],
+    ]
+      .map(
+        ([label, val]) => `
+        <div class="complete-stat">
+          <span class="complete-stat-label">${label}</span>
+          <span class="complete-stat-val">${val}</span>
+        </div>`
+      )
+      .join('');
+
+    this.levelCompleteOverlay.classList.remove('hidden');
   }
 
   _bindCargoPointerEvents() {
@@ -238,6 +363,7 @@ export class GameEngine {
   }
 
   _togglePause() {
+    if (this.state === GameState.LEVEL_COMPLETE) return;
     this.state = this.state === GameState.PLAYING ? GameState.PAUSED : GameState.PLAYING;
     this.pauseOverlay.classList.toggle('hidden', this.state !== GameState.PAUSED);
     this.btnPause.textContent = this.state === GameState.PAUSED ? 'RESUME' : 'PAUSE';
@@ -256,6 +382,9 @@ export class GameEngine {
     if (this.cargoStagingBar) {
       this.cargoStagingBar.classList.toggle('hidden', this.hudHidden);
     }
+    if (this.missionBanner) {
+      this.missionBanner.classList.toggle('hidden', this.hudHidden);
+    }
     const showTouch = (this.input.isTouchCapable() || this.forceTouchBar) && !this.hudHidden;
     this.touchBar.classList.toggle('hidden', !showTouch);
   }
@@ -271,6 +400,18 @@ export class GameEngine {
 
     if (this.state === GameState.PLAYING) {
       this._update(dt);
+    } else if (this.state === GameState.LEVEL_COMPLETE) {
+      this.environment.update(dt, this.camera);
+      this.particles.update(dt);
+      this.confetti.update(dt);
+      this.ship.update(
+        dt,
+        { steerX: 0, steerY: 0, brake: true },
+        this.environment,
+        this.particles,
+        this.cargo.getTotalWeight(),
+        this.stability.totalListAngle
+      );
     }
 
     this._render();
@@ -336,6 +477,14 @@ export class GameEngine {
     );
     this.cargo.update(dt, this.camera, this.ship, this.environment, this.stability.stability);
 
+    this._missionState = this.missions.update(dt, {
+      ship: this.ship,
+      controls: activeControls,
+      autoCruise: this.autoCruise,
+      cargoCount: this.cargo.deckContainers.length,
+      stability: this.stability.stability,
+    });
+
     // Loop voyage gracefully in auto-cruise when reaching the far horizon
     if (this.autoCruise && this.ship.x > WORLD_CONFIG.width - 380) {
       this.ship.x = 320;
@@ -344,6 +493,7 @@ export class GameEngine {
     }
 
     this.particles.update(dt);
+    this.confetti.update(dt);
     this.camera.update(this.ship.x, this.ship.vx, this.ship.visualFacing, dt);
 
     this._updateHUD();
@@ -351,10 +501,20 @@ export class GameEngine {
 
   _render() {
     const { renderer, camera, environment, ship, particles } = this;
+    const levelCfg = this.missions.getLevelConfig();
     renderer.beginFrame();
 
     // Layers 1-4 (Sky, Clouds, Seagulls, Mountains, Fog, Distant Ships, Harbor Cranes & Containers)
     environment.renderBackLayers(renderer, camera);
+
+    // Destination Target Delivery Port Terminal
+    environment.renderTargetPort(
+      renderer,
+      camera,
+      levelCfg.portZone,
+      this.missions.dockTimer / 1.0,
+      levelCfg.id === 1 ? 'TARGET PORT' : 'EAST TERMINAL'
+    );
 
     // Hero G0269 Cargo Ship & wakes sitting in the active ocean plane
     particles.renderBehindShip(renderer, camera);
@@ -365,8 +525,14 @@ export class GameEngine {
     // Layer 5 (Foreground multi-frequency ocean waves, sunlight reflections, buoys & mist)
     environment.renderForegroundLayer(renderer, camera);
 
+    // Canvas-space tutorial guidance overlays (drop target / port direction arrow)
+    this._renderCanvasGuides(renderer);
+
     // Actively dragged container above the entire scene
     this.cargo.renderDraggedContainer(renderer, ship.scale);
+
+    // Level completion confetti burst
+    this.confetti.render(renderer);
 
     renderer.endFrame();
 
@@ -374,6 +540,98 @@ export class GameEngine {
       this.telemetryFps.textContent = `${this.fps} FPS · ${this.frameMs.toFixed(1)} ms`;
       this.telemetryCamera.textContent = `CAM: ${Math.round(camera.x)} / ${WORLD_CONFIG.width}`;
       this.telemetryCulled.textContent = `DRAW OPS: ${renderer.drawCalls}`;
+    }
+  }
+
+  _renderCanvasGuides(renderer) {
+    if (this.state !== GameState.PLAYING) return;
+    const { ctx, width } = renderer;
+    const highlight = this._missionState.highlight;
+    const pulse = 0.55 + 0.45 * Math.sin(this.environment.time * 5.2);
+
+    if (highlight === 'deck') {
+      const sx = this.camera.worldToScreenX(this.ship.x, 1.0);
+      const sy = this.ship.y - 68 * this.ship.scale;
+      ctx.save();
+      ctx.globalAlpha = 0.55 + pulse * 0.45;
+      ctx.fillStyle = '#34d399';
+      ctx.font = '700 12px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('▼ DROP ON SHIP DECK ▼', sx, sy);
+      ctx.restore();
+    } else if (highlight === 'port' && this._missionState.portDistance > 260) {
+      ctx.save();
+      ctx.globalAlpha = 0.75 + pulse * 0.25;
+      ctx.fillStyle = 'rgba(7, 22, 38, 0.85)';
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 2;
+      const bx = width - 190;
+      const by = renderer.getHorizonY() - 18;
+      ctx.fillRect(bx, by, 168, 30);
+      ctx.strokeRect(bx, by, 168, 30);
+      ctx.fillStyle = '#a7f3d0';
+      ctx.font = '700 11px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`PORT ${this._missionState.portDistance}m ▶`, bx + 84, by + 19);
+      ctx.restore();
+    }
+  }
+
+  _clearAllHighlights() {
+    this.controlsPill?.classList.remove('highlight-pulse');
+    this.touchBar?.classList.remove('highlight-pulse');
+    this.cargoStagingBar?.classList.remove('highlight-pulse');
+    this.hudStabilityCard?.classList.remove('highlight-pulse');
+    this.routeTrackCard?.classList.remove('highlight-pulse');
+  }
+
+  _updateMissionHUD() {
+    const cfg = this.missions.getLevelConfig();
+    const mission = this.missions.getCurrentMission();
+    const total = this.missions.getTotalMissions();
+    const currentNum = this.missions.getMissionDisplayNumber();
+
+    if (this.hudScore) this.hudScore.textContent = String(this.missions.score);
+    if (this.hudMission) this.hudMission.textContent = `${currentNum} / ${total}`;
+
+    this.missionLevelTag.textContent = `LEVEL ${cfg.id} · ${cfg.name}`;
+    this.missionTitle.textContent = mission.title;
+    this.missionInstruction.textContent = mission.instruction;
+    this.missionProgressFill.style.width = `${Math.round(this._missionState.progress * 100)}%`;
+
+    if (this._missionState.dockHint) {
+      this.missionDockHint.textContent = this._missionState.dockHint;
+      this.missionDockHint.classList.remove('hidden');
+    } else {
+      this.missionDockHint.classList.add('hidden');
+    }
+
+    // Step dots (rebuild only when mission step or level changes)
+    const dotKey = `${cfg.id}:${currentNum}:${total}:${this.missions.levelFinished}`;
+    if (this._lastDotKey !== dotKey) {
+      this._lastDotKey = dotKey;
+      this.missionDots.innerHTML = '';
+      for (let i = 0; i < total; i++) {
+        const dot = document.createElement('span');
+        dot.className = 'mission-dot';
+        if (i < currentNum - 1 || this.missions.levelFinished) dot.classList.add('done');
+        else if (i === currentNum - 1) dot.classList.add('active');
+        this.missionDots.appendChild(dot);
+      }
+    }
+
+    // Highlight active control target for the current mission
+    this._clearAllHighlights();
+    const hl = this._missionState.highlight;
+    if (hl === 'controls') {
+      this.controlsPill?.classList.add('highlight-pulse');
+      this.touchBar?.classList.add('highlight-pulse');
+    } else if (hl === 'staging') {
+      this.cargoStagingBar?.classList.add('highlight-pulse');
+    } else if (hl === 'stability') {
+      this.hudStabilityCard?.classList.add('highlight-pulse');
+    } else if (hl === 'port') {
+      this.routeTrackCard?.classList.add('highlight-pulse');
     }
   }
 
@@ -417,6 +675,7 @@ export class GameEngine {
     } else {
       this.hudZone.textContent = 'OPEN OCEAN';
     }
+    this._updateMissionHUD();
   }
 
   _updateFPS(rawDt) {

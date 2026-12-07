@@ -35,14 +35,30 @@ export class CargoContainerSystem {
 
     this.trayRoot = document.getElementById('cargo-staging-items');
     this.trayPanel = document.getElementById('cargo-staging-bar');
-    this.onTrayChanged = null;
+    this.onPickup = null;
+    this.onPlace = null;
 
-    this._seedInitialLoad();
-    this._refillStagingBay();
+    this.resetForLevel(1);
   }
 
-  _seedInitialLoad() {
+  resetForLevel(levelId = 1) {
     this.deckContainers = [];
+    this.fallingContainers = [];
+    this.dragState = null;
+    this.hoverPreview = null;
+    this.stagingBay = [];
+
+    if (levelId === 1) {
+      // Unbalanced starter load (~66% stability) so Mission 4 teaches balancing
+      this._placeImmediate(0, 0, 2, PALETTE.containerColors[0]); // 40ft left
+      this._placeImmediate(0, 1, 2, PALETTE.containerColors[3]); // 40ft left tier 1
+      this._placeImmediate(3, 0, 1, PALETTE.containerColors[1]); // 20ft right
+    } else {
+      this._placeImmediate(2, 0, 2, PALETTE.containerColors[2]);
+      this._placeImmediate(4, 0, 1, PALETTE.containerColors[4]);
+    }
+    this._refillStagingBay();
+  }
     // Starter colorful multi-size cargo manifest on MV G0269
     this._placeImmediate(0, 0, 2, PALETTE.containerColors[0]); // 40ft Crimson
     this._placeImmediate(2, 0, 1, PALETTE.containerColors[1]); // 20ft Blue
@@ -223,6 +239,7 @@ export class CargoContainerSystem {
       tilt: 0,
     };
     this.sound.playPickup();
+    if (this.onPickup) this.onPickup(item);
   }
 
   /**
@@ -267,6 +284,7 @@ export class CargoContainerSystem {
           tilt: 0,
         };
         this.sound.playPickup();
+        if (this.onPickup) this.onPickup(c);
         return true;
       }
     }
@@ -335,6 +353,7 @@ export class CargoContainerSystem {
       );
       this._emitPlaceBurst(impactWorld.x, impactWorld.y, container.color, container.span);
       this._notify(`${container.label} (${container.weight}t) SECURED AT BAY ${preview.slot + 1}`);
+      if (this.onPlace) this.onPlace(container);
 
       if (source === 'staging') {
         this._refillStagingBay();

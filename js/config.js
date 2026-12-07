@@ -37,4 +37,24 @@ export const PALETTE = Object.freeze({
 export const GameState = Object.freeze({
   PLAYING: 'PLAYING',
   PAUSED: 'PAUSED',
+  LEVEL_COMPLETE: 'LEVEL_COMPLETE',
+});
+
+export const LEVEL_CONFIGS = Object.freeze({
+  1: {
+    id: 1,
+    name: 'TRAINING HARBOR',
+    subtitle: 'Complete 5 harbor cadet missions to earn Open Sea clearance.',
+    startX: 620,
+    waveScale: 1.0,
+    portZone: { startX: 5060, endX: 5560, dockX: 5310 },
+  },
+  2: {
+    id: 2,
+    name: 'OPEN SEA CROSSING',
+    subtitle: 'Heavy ocean swells! Deliver 5+ balanced containers to the East Terminal.',
+    startX: 520,
+    waveScale: 1.38,
+    portZone: { startX: 6150, endX: 6650, dockX: 6400 },
+  },
 });

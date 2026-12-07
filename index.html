@@ -47,14 +47,25 @@
           </div>
         </div>
         <div class="hud-badge">
+          <span class="badge-label">SCORE</span>
+          <span id="hud-score" class="badge-value">0</span>
+        </div>
+        <div class="hud-badge">
+          <span class="badge-label">MISSION</span>
+          <span id="hud-mission" class="badge-value">1 / 5</span>
+        </div>
+        <div class="hud-badge">
           <span class="badge-label">SECTOR</span>
-          <span id="hud-zone" class="badge-value">INDUSTRIAL HARBOR</span>
+          <span id="hud-zone" class="badge-value">TRAINING HARBOR</span>
         </div>
       </div>
 
       <div class="hud-cluster hud-controls">
-        <button id="btn-cruise" class="hud-btn active" type="button" title="Toggle Auto-Cruise / Manual Helm (C)">
-          AUTO-CRUISE: ON
+        <button id="btn-level" class="hud-btn" type="button" title="Switch Level (Level 2 unlocks after Training Harbor)">
+          LVL 1 · L2 🔒
+        </button>
+        <button id="btn-cruise" class="hud-btn" type="button" title="Toggle Auto-Cruise / Manual Helm (C)">
+          AUTO-CRUISE: OFF
         </button>
         <button id="btn-sound" class="hud-btn active" type="button" title="Toggle Placement Audio (M)">
           SOUND: ON
@@ -70,6 +81,22 @@
         </button>
       </div>
     </header>
+
+    <!-- Animated Tutorial & Mission Directive Banner -->
+    <section id="mission-banner" class="mission-banner" aria-live="polite">
+      <div class="mission-top-row">
+        <span id="mission-level-tag" class="mission-level-tag">LEVEL 1 · TRAINING HARBOR</span>
+        <div id="mission-dots" class="mission-dots" aria-hidden="true"></div>
+      </div>
+      <h2 id="mission-title" class="mission-title">1. LEARN SHIP MOVEMENT</h2>
+      <p id="mission-instruction" class="mission-instruction">
+        Steer MV G0269 using WASD or Arrow Keys along the channel.
+      </p>
+      <div class="mission-bar-track">
+        <div id="mission-progress-fill" class="mission-bar-fill" style="width: 0%"></div>
+      </div>
+      <div id="mission-dock-hint" class="mission-dock-hint hidden"></div>
+    </section>
 
     <!-- Cargo Toast Notification -->
     <div id="cargo-toast" class="cargo-toast hidden" role="status"></div>
@@ -137,6 +164,27 @@
         <h2>VOYAGE PAUSED</h2>
         <p>Press <kbd>P</kbd> or click Resume to continue sailing MV G0269.</p>
         <button id="btn-resume" class="hud-btn primary-btn" type="button">RESUME VOYAGE</button>
+      </div>
+    </div>
+
+    <!-- Level Complete Celebration Screen -->
+    <div id="level-complete-overlay" class="pause-overlay hidden" role="dialog" aria-label="Level Complete">
+      <div class="complete-card">
+        <p id="complete-eyebrow" class="pause-eyebrow">TRAINING HARBOR CLEARED</p>
+        <h2 id="complete-title">LEVEL 1 COMPLETE!</h2>
+        <div id="complete-stars" class="complete-stars" aria-label="Star Rating">
+          <span class="star">★</span>
+          <span class="star">★</span>
+          <span class="star">★</span>
+        </div>
+        <div id="complete-unlock-badge" class="unlock-badge">
+          🔓 LEVEL 2 UNLOCKED: OPEN SEA CROSSING
+        </div>
+        <div id="complete-stats" class="complete-stats"></div>
+        <div class="complete-actions">
+          <button id="btn-next-level" class="hud-btn primary-btn" type="button">START LEVEL 2</button>
+          <button id="btn-replay-level" class="hud-btn" type="button">REPLAY LEVEL</button>
+        </div>
       </div>
     </div>
   </div>
