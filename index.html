@@ -95,8 +95,41 @@
       </div>
     </div>
 
+    <!-- Cinematic Loading Screen -->
+    <section id="overlay-loading" class="loading-screen" aria-label="Loading G0269 Cargo Ship">
+      <canvas id="loading-canvas"></canvas>
+      <div class="loading-vignette" aria-hidden="true"></div>
+      <div class="loading-letterbox loading-letterbox-top" aria-hidden="true"></div>
+      <div class="loading-letterbox loading-letterbox-bottom" aria-hidden="true"></div>
+
+      <div class="loading-topbar">
+        <button id="loading-audio-hint" class="loading-pill" type="button">
+          🔊 CLICK ANYWHERE FOR OCEAN AMBIENCE
+        </button>
+        <button id="btn-skip-loading" class="loading-skip-btn" type="button">
+          SKIP INTRO ›
+        </button>
+      </div>
+
+      <div id="loading-title-block" class="loading-title-block">
+        <p class="loading-eyebrow">MV G0269 · MARITIME EXPEDITION</p>
+        <h1 class="loading-title" data-text="CARGO SHIP">CARGO SHIP</h1>
+        <p class="loading-subtitle">CROSSING THE DAWN HORIZON</p>
+      </div>
+
+      <div class="loading-footer">
+        <div class="loading-progress-meta">
+          <span id="loading-status" class="loading-status">AWAKENING NIGHT WATERS...</span>
+          <span id="loading-percent" class="loading-percent">0%</span>
+        </div>
+        <div class="loading-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="loading-progress-fill" class="loading-bar-fill"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- Main Menu Overlay -->
-    <section id="overlay-menu" class="overlay-screen" aria-labelledby="menu-title">
+    <section id="overlay-menu" class="overlay-screen hidden" aria-labelledby="menu-title">
       <div class="panel menu-panel">
         <div class="brand-row">
           <img src="assets/images/radar-emblem.svg" alt="G0269 Maritime Emblem" class="brand-emblem" />

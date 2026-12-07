@@ -5,8 +5,10 @@ import { InputManager } from './controls.js';
 import { AudioManager } from './audio.js';
 import { LevelManager, AssetLoader } from './levels.js';
 import { UIManager } from './ui.js';
+import { CinematicLoader } from './loading.js';
 
 export const GameState = Object.freeze({
+  LOADING: 'LOADING',
   MENU: 'MENU',
   PLAYING: 'PLAYING',
   PAUSED: 'PAUSED',
@@ -400,9 +402,10 @@ export class GameEngine {
     this.audio = new AudioManager();
     this.levels = new LevelManager();
     this.ui = new UIManager();
+    this.loader = new CinematicLoader(this.audio);
     this.input = new InputManager(document.getElementById('touch-controls'));
 
-    this.state = GameState.MENU;
+    this.state = GameState.LOADING;
     this.level = null;
     this.ship = null;
 
@@ -428,6 +431,11 @@ export class GameEngine {
     this._handleResize();
     window.addEventListener('resize', () => this._handleResize());
 
+    this._setState(GameState.LOADING);
+    const loaderFinished = new Promise((resolve) => {
+      this.loader.start(resolve);
+    });
+
     await Promise.all([this.assets.loadAll(), this.audio.loadConfig()]);
 
     this.ui.renderSectorSelector(this.levels.getSectors(), 0, (idx) => {
@@ -449,10 +457,12 @@ export class GameEngine {
 
     // Load sector 1 preview behind the menu backdrop
     this._loadLevelState(0);
-    this._setState(GameState.MENU);
-
     this._lastTimestamp = performance.now();
     this._rafId = requestAnimationFrame((ts) => this._loop(ts));
+
+    this.loader.markAssetsReady();
+    await loaderFinished;
+    this._setState(GameState.MENU);
   }
 
   _handleResize() {

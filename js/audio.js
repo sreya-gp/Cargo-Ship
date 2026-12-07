@@ -7,6 +7,8 @@ export class AudioManager {
     this.masterGain = null;
     this.engineOsc = null;
     this.engineGain = null;
+    this.oceanNodes = null;
+    this.oceanLevel = 0;
     this.muted = false;
     this.config = {
       masterVolume: 0.6,
@@ -44,6 +46,107 @@ export class AudioManager {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    return Boolean(this.ctx);
+  }
+
+  /**
+   * Starts procedural ocean wave surf ambience using filtered noise + slow swell LFO.
+   */
+  startOceanAmbience(level = 0.35) {
+    this.unlock();
+    if (!this.ctx) return;
+
+    if (!this.oceanNodes) {
+      const sampleRate = this.ctx.sampleRate;
+      const bufferLength = sampleRate * 3;
+      const noiseBuffer = this.ctx.createBuffer(1, bufferLength, sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+
+      // Brown/pink-weighted noise for warm ocean surf texture
+      let lastOut = 0;
+      for (let i = 0; i < bufferLength; i++) {
+        const white = Math.random() * 2 - 1;
+        lastOut = (lastOut + 0.03 * white) / 1.03;
+        data[i] = lastOut * 3.2;
+      }
+
+      const noiseSource = this.ctx.createBufferSource();
+      noiseSource.buffer = noiseBuffer;
+      noiseSource.loop = true;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 340;
+      filter.Q.value = 0.7;
+
+      const swellGain = this.ctx.createGain();
+      swellGain.gain.value = 0.08;
+
+      const ambienceMaster = this.ctx.createGain();
+      ambienceMaster.gain.value = 0.001;
+
+      // Slow wave cadence (~7s per ocean swell)
+      const lfo = this.ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.14;
+
+      const lfoFilterDepth = this.ctx.createGain();
+      lfoFilterDepth.gain.value = 210;
+
+      const lfoGainDepth = this.ctx.createGain();
+      lfoGainDepth.gain.value = 0.045;
+
+      lfo.connect(lfoFilterDepth);
+      lfoFilterDepth.connect(filter.frequency);
+      lfo.connect(lfoGainDepth);
+      lfoGainDepth.connect(swellGain.gain);
+
+      noiseSource.connect(filter);
+      filter.connect(swellGain);
+      swellGain.connect(ambienceMaster);
+      ambienceMaster.connect(this.masterGain);
+
+      noiseSource.start();
+      lfo.start();
+
+      this.oceanNodes = { noiseSource, lfo, ambienceMaster };
+    }
+
+    this.setOceanAmbienceLevel(level);
+  }
+
+  setOceanAmbienceLevel(level) {
+    this.oceanLevel = level;
+    if (!this.ctx || !this.oceanNodes) return;
+    this.oceanNodes.ambienceMaster.gain.setTargetAtTime(
+      Math.max(0.0001, level),
+      this.ctx.currentTime,
+      0.4
+    );
+  }
+
+  playDawnChord() {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const freqs = [196.0, 293.66, 392.0, 493.88];
+    freqs.forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.05);
+
+      gain.gain.setValueAtTime(0.0001, now + i * 0.05);
+      gain.gain.linearRampToValueAtTime(0.045, now + 0.55 + i * 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now + i * 0.05);
+      osc.stop(now + 2.45);
+    });
   }
 
   _initEngineHum() {
