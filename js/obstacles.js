@@ -11,19 +11,20 @@ export class ObstacleAndPlatformSystem {
   resetForLevel(levelId = 1) {
     this.obstacles = [];
     this.popups = [];
-    const speedMult = levelId === 2 ? 1.28 : 1.0;
+    const speedMult = levelId === 3 ? 1.48 : levelId === 2 ? 1.24 : 1.0;
 
     // 1. Floating Barrels (bobbing & drifting across sea lanes)
     const barrelSpecs = [
       { x: 1120, lane: -0.65, drift: 12 },
-      { x: 1850, lane: 0.55, drift: -14 },
+      { x: 1740, lane: 0.55, drift: -14 },
       { x: 2680, lane: -0.25, drift: 10 },
       { x: 3420, lane: 0.7, drift: -15 },
-      { x: 4180, lane: -0.55, drift: 13 },
-      ...(levelId === 2
+      { x: 4380, lane: -0.55, drift: 13 },
+      ...(levelId >= 2
         ? [
-            { x: 4950, lane: 0.35, drift: -18 },
-            { x: 5620, lane: -0.6, drift: 16 },
+            { x: 4860, lane: 0.4, drift: -18 },
+            { x: 5680, lane: -0.55, drift: 18 },
+            { x: 6040, lane: 0.45, drift: -20 },
           ]
         : []),
     ];
@@ -50,11 +51,16 @@ export class ObstacleAndPlatformSystem {
     // 2. Harbor Navigation Buoys
     const buoySpecs = [
       { x: 1460, lane: 0.68, color: '#ef4444' },
-      { x: 2340, lane: -0.72, color: '#10b981' },
+      { x: 2420, lane: -0.72, color: '#10b981' },
       { x: 3120, lane: 0.62, color: '#ef4444' },
-      { x: 3960, lane: -0.68, color: '#10b981' },
+      { x: 4160, lane: -0.68, color: '#10b981' },
       { x: 4650, lane: 0.65, color: '#ef4444' },
-      ...(levelId === 2 ? [{ x: 5340, lane: -0.65, color: '#10b981' }] : []),
+      ...(levelId >= 2
+        ? [
+            { x: 5820, lane: -0.72, color: '#10b981' },
+            { x: 6220, lane: 0.72, color: '#ef4444' },
+          ]
+        : []),
     ];
 
     buoySpecs.forEach((b, idx) => {
@@ -74,16 +80,17 @@ export class ObstacleAndPlatformSystem {
       });
     });
 
-    // 3. Coastal Rocks with Floating Debris
+    // 3. Coastal Rocks with Floating Debris (kept clear of Level 2 waypoint piers)
     const rockSpecs = [
       { x: 1620, lane: -0.58, radiusX: 34 },
-      { x: 2520, lane: 0.62, radiusX: 38 },
-      { x: 3640, lane: -0.55, radiusX: 36 },
+      { x: 2560, lane: 0.62, radiusX: 38 },
+      { x: 3480, lane: -0.55, radiusX: 36 },
       { x: 4460, lane: 0.58, radiusX: 40 },
-      ...(levelId === 2
+      ...(levelId >= 2
         ? [
-            { x: 5180, lane: -0.5, radiusX: 42 },
-            { x: 5820, lane: 0.56, radiusX: 38 },
+            { x: 4920, lane: -0.52, radiusX: 38 },
+            { x: 5940, lane: -0.56, radiusX: 38 },
+            { x: 6160, lane: 0.56, radiusX: 36 },
           ]
         : []),
     ];
@@ -111,14 +118,18 @@ export class ObstacleAndPlatformSystem {
       });
     });
 
-    // 4. Moving Harbor Loading Platforms with different speeds & directions
+    // 4. Moving Harbor Loading Platforms + Final Harbor Navigation Gauntlet
     const platformSpecs = [
-      { x: 2040, lane: 0.0, axis: 'x', range: 170, speed: 52, width: 108 },
+      { x: 1320, lane: 0.0, axis: 'lane', range: 0.72, speed: 0.95, width: 100 },
       { x: 2940, lane: 0.0, axis: 'lane', range: 0.78, speed: 1.15, width: 102 },
-      { x: 3820, lane: -0.1, axis: 'x', range: 210, speed: 84, width: 114 },
-      { x: 4720, lane: 0.05, axis: 'lane', range: 0.82, speed: 1.55, width: 108 },
-      ...(levelId === 2
-        ? [{ x: 5540, lane: 0.0, axis: 'x', range: 220, speed: 105, width: 118 }]
+      { x: 4280, lane: -0.1, axis: 'x', range: 175, speed: 78, width: 112 },
+      { x: 4720, lane: 0.05, axis: 'lane', range: 0.82, speed: 1.48, width: 108 },
+      ...(levelId >= 2
+        ? [
+            { x: 5660, lane: 0.0, axis: 'lane', range: 0.85, speed: 1.55, width: 110 },
+            { x: 5980, lane: 0.15, axis: 'x', range: 185, speed: 98, width: 114 },
+            { x: 6250, lane: -0.05, axis: 'lane', range: 0.86, speed: 1.82, width: 108 },
+          ]
         : []),
     ];
 

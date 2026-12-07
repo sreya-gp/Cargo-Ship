@@ -120,7 +120,8 @@ export class GameEngine {
       this.sound,
       (msg, isErr) => this._showToast(msg, isErr),
       (summary) => this._handleLevelComplete(summary),
-      (summary) => this._handleLevelFailed(summary)
+      (summary) => this._handleLevelFailed(summary),
+      (waveScale) => this.environment.setWaveScale(waveScale)
     );
     this.input = new InputController(document.getElementById('touch-bar'));
 
@@ -195,6 +196,7 @@ export class GameEngine {
     this.completeEyebrow = document.getElementById('complete-eyebrow');
     this.completeTitle = document.getElementById('complete-title');
     this.completeStars = document.getElementById('complete-stars');
+    this.completeMedal = document.getElementById('complete-medal');
     this.completeUnlockBadge = document.getElementById('complete-unlock-badge');
     this.completeStats = document.getElementById('complete-stats');
     this.btnNextLevel = document.getElementById('btn-next-level');
@@ -229,7 +231,10 @@ export class GameEngine {
     this.btnTelemetry.addEventListener('click', () => this._toggleTelemetry());
     document.getElementById('btn-restock').addEventListener('click', () => this.cargo.restockBay());
     document.getElementById('btn-clear-deck').addEventListener('click', () => this.cargo.clearDeck());
-    this.btnNextLevel.addEventListener('click', () => this.startLevel(2, false));
+    this.btnNextLevel.addEventListener('click', () => {
+      const next = Math.min(3, this.missions.currentLevel + 1);
+      this.startLevel(next, false);
+    });
     this.btnReplayLevel.addEventListener('click', () => this.restartCurrentLevel());
     this.btnRetryLevel.addEventListener('click', () => this.restartCurrentLevel());
     this.btnRestartCampaign.addEventListener('click', () => this.startLevel(1, true));
@@ -246,8 +251,8 @@ export class GameEngine {
   }
 
   startLevel(levelId, resetScore = false) {
-    const targetLevel = levelId === 2 && this.missions.unlockedLevel >= 2 ? 2 : 1;
-    const cfg = LEVEL_CONFIGS[targetLevel];
+    const targetLevel = Math.min(this.missions.unlockedLevel, Math.max(1, levelId));
+    const cfg = LEVEL_CONFIGS[targetLevel] || LEVEL_CONFIGS[1];
 
     this.state = GameState.PLAYING;
     this.autoCruise = false;
@@ -288,14 +293,18 @@ export class GameEngine {
       this._showToast('COMPLETE LEVEL 1 TO UNLOCK LEVEL 2', true);
       return;
     }
-    const next = this.missions.currentLevel === 1 ? 2 : 1;
-    this.startLevel(next);
+    const next = (this.missions.currentLevel % this.missions.unlockedLevel) + 1;
+    this.startLevel(next, next === 1);
   }
 
   _updateLevelButton() {
-    if (this.missions.unlockedLevel >= 2) {
-      this.btnLevel.textContent =
-        this.missions.currentLevel === 1 ? 'LVL 1 · GO TO LVL 2' : 'LVL 2 · GO TO LVL 1';
+    const cur = this.missions.currentLevel;
+    const unl = this.missions.unlockedLevel;
+    if (unl >= 3) {
+      this.btnLevel.textContent = `LVL ${cur} / 3`;
+      this.btnLevel.classList.add('active');
+    } else if (unl >= 2) {
+      this.btnLevel.textContent = `LVL ${cur} / 2 · L3 🔒`;
       this.btnLevel.classList.add('active');
     } else {
       this.btnLevel.textContent = 'LVL 1 · L2 🔒';
@@ -312,7 +321,11 @@ export class GameEngine {
 
     this.completeEyebrow.textContent = `${summary.levelName} CLEARED`;
     this.completeTitle.textContent =
-      summary.levelId === 1 ? 'LEVEL 1 COMPLETE!' : 'OPEN SEA DELIVERED!';
+      summary.levelId === 1
+        ? 'LEVEL 1 COMPLETE!'
+        : summary.levelId === 2
+          ? 'UNSTABLE WATERS CONQUERED!'
+          : 'STORM FLEET MASTER!';
 
     const starEls = this.completeStars.querySelectorAll('.star');
     starEls.forEach((el, idx) => {
@@ -324,14 +337,33 @@ export class GameEngine {
       }
     });
 
-    this.completeUnlockBadge.classList.toggle('hidden', !summary.unlockedLevel2);
-    this.btnNextLevel.classList.toggle('hidden', summary.levelId >= 2);
+    if (this.completeMedal && summary.medal) {
+      this.completeMedal.textContent = `${summary.medal.label} (+${summary.medalReward} PTS)`;
+      this.completeMedal.classList.remove('silver', 'bronze');
+      if (summary.medal.tier === 'SILVER') this.completeMedal.classList.add('silver');
+      if (summary.medal.tier === 'BRONZE') this.completeMedal.classList.add('bronze');
+    }
+
+    if (summary.unlockText) {
+      this.completeUnlockBadge.textContent = summary.unlockText;
+      this.completeUnlockBadge.classList.remove('hidden');
+    } else {
+      this.completeUnlockBadge.classList.add('hidden');
+    }
+
+    const canAdvance = summary.levelId < 3 && summary.unlockedLevel >= summary.levelId + 1;
+    this.btnNextLevel.classList.toggle('hidden', !canAdvance);
+    if (canAdvance) {
+      this.btnNextLevel.textContent = `START LEVEL ${summary.levelId + 1}`;
+    }
     this.timerVignette.classList.add('hidden');
 
     this.completeStats.innerHTML = [
-      ['TIME REMAINING', `${summary.timeRemaining.toFixed(1)} s`],
-      ['SPEED BONUS', `+${summary.speedBonus}`],
-      ['CARGO + STAB BONUS', `+${summary.cargoBonus + summary.stabilityBonus}`],
+      ['MISSIONS CLEARED', summary.missionsCleared],
+      ['CARGO & AVG STAB', `${summary.cargoCount} BOX · ${summary.avgStability}%`],
+      ['HULL & COLLISIONS', `${summary.hullHealth}% · ${summary.collisionsCount} HIT`],
+      ['TIME & SPEED BONUS', `${summary.timeRemaining.toFixed(1)}s · +${summary.speedBonus}`],
+      ['REWARDS + BONUSES', `+${summary.cargoBonus + summary.stabilityBonus + summary.medalReward}`],
       ['TOTAL SCORE', `${summary.totalScore}`],
     ]
       .map(
@@ -555,6 +587,7 @@ export class GameEngine {
     // Check ship collision with moving loading platforms, barrels, buoys & rocks
     const hit = this.obstacles.checkShipCollisions(this.ship, this.environment, this.particles);
     if (hit) {
+      this.missions.notifyCollision();
       this.ship.hullHealth = Math.max(0, this.ship.hullHealth - hit.damage);
       this.missions.score = Math.max(0, this.missions.score - hit.scorePenalty);
       this.camera.addTrauma(0.62);
@@ -583,6 +616,7 @@ export class GameEngine {
       autoCruise: this.autoCruise,
       cargoCount: this.cargo.deckContainers.length,
       stability: this.stability.stability,
+      hullHealth: this.ship.hullHealth,
     });
 
     // Loop voyage gracefully in auto-cruise when reaching the far horizon
@@ -607,13 +641,14 @@ export class GameEngine {
     // Layers 1-4 (Sky, Clouds, Seagulls, Mountains, Fog, Distant Ships, Harbor Cranes & Containers)
     environment.renderBackLayers(renderer, camera);
 
-    // Destination Target Delivery Port Terminal
+    // Destination Target Delivery Port Terminal (or active waypoint pier in Level 2)
+    const activePort = this.missions.getActivePortZone();
     environment.renderTargetPort(
       renderer,
       camera,
-      levelCfg.portZone,
+      activePort.zone,
       this.missions.dockTimer / 1.0,
-      levelCfg.id === 1 ? 'TARGET PORT' : 'EAST TERMINAL'
+      activePort.label
     );
 
     // Hero G0269 Cargo Ship, 2.5D depth-sorted obstacles/platforms, water reflection & wakes

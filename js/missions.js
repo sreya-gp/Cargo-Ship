@@ -40,6 +40,61 @@ const TUTORIAL_MISSIONS = [
   },
 ];
 
+const UNSTABLE_WATERS_MISSIONS = [
+  {
+    id: 'L2_DELIVERY_1',
+    title: '1. HARBOR RELAY DELIVERY',
+    instruction: 'Load 4+ containers (70%+ stability) & dock at Pier Alpha (2130m).',
+    highlight: 'port',
+    reward: 400,
+    timeBonusAdd: 25,
+    requiredCargo: 4,
+    minStability: 70,
+    waveScale: 1.32,
+    portLabel: 'PIER ALPHA',
+    portZone: { startX: 1960, endX: 2300, dockX: 2130 },
+  },
+  {
+    id: 'L2_DELIVERY_2',
+    title: '2. CROSS-SWELL HAUL',
+    instruction: 'Stack 5+ containers (72%+ stability) through swells to Pier Bravo (3850m).',
+    highlight: 'port',
+    reward: 650,
+    timeBonusAdd: 30,
+    requiredCargo: 5,
+    minStability: 72,
+    waveScale: 1.62,
+    portLabel: 'PIER BRAVO',
+    portZone: { startX: 3680, endX: 4020, dockX: 3850 },
+  },
+  {
+    id: 'L2_DELIVERY_3',
+    title: '3. HIGH-STACK STORM RUN',
+    instruction: 'Balance 6+ stacked containers (74%+ stability) to Breakwater (5310m).',
+    highlight: 'port',
+    reward: 900,
+    timeBonusAdd: 28,
+    requiredCargo: 6,
+    minStability: 74,
+    waveScale: 1.88,
+    portLabel: 'BREAKWATER',
+    portZone: { startX: 5140, endX: 5480, dockX: 5310 },
+  },
+  {
+    id: 'L2_FINAL_HARBOR',
+    title: '4. FINAL HARBOR NAVIGATION',
+    instruction: 'Thread the moving platform gauntlet & dock cleanly at Grand Terminal (6610m)!',
+    highlight: 'port',
+    reward: 1200,
+    timeBonusAdd: 0,
+    requiredCargo: 6,
+    minStability: 68,
+    waveScale: 2.08,
+    portLabel: 'GRAND TERMINAL',
+    portZone: { startX: 6380, endX: 6840, dockX: 6610 },
+  },
+];
+
 /**
  * Full-screen canvas confetti celebration emitter for level completion.
  */
@@ -116,14 +171,16 @@ export class ConfettiSystem {
 }
 
 /**
- * Manages Level 1 Training Harbor's 5 tutorial missions, score, UI highlights, and Level 2 unlock.
+ * Manages missions across Level 1 (Training Harbor), Level 2 (Unstable Waters Challenge),
+ * and Level 3 (Storm Fleet Horizon), plus medals, statistics, and level unlocks.
  */
 export class MissionSystem {
-  constructor(soundSystem, onToast, onLevelComplete, onLevelFailed = null) {
+  constructor(soundSystem, onToast, onLevelComplete, onLevelFailed = null, onWaveScaleChange = null) {
     this.sound = soundSystem;
     this.onToast = onToast;
     this.onLevelComplete = onLevelComplete;
     this.onLevelFailed = onLevelFailed;
+    this.onWaveScaleChange = onWaveScaleChange;
 
     this.currentLevel = 1;
     this.unlockedLevel = this._loadUnlockedLevel();
@@ -131,6 +188,7 @@ export class MissionSystem {
 
     this.timeLimit = 120;
     this.timeRemaining = 120;
+    this.elapsedTime = 0;
     this.warn30Fired = false;
     this.warn15Fired = false;
     this.warn5Fired = false;
@@ -141,6 +199,9 @@ export class MissionSystem {
     this.prevShipX = 0;
     this.pickedUpCount = 0;
     this.placedCount = 0;
+    this.collisionsCount = 0;
+    this.stabilitySum = 0;
+    this.stabilitySamples = 0;
     this.holdTimer = 0;
     this.dockTimer = 0;
     this.levelFinished = false;
@@ -149,7 +210,9 @@ export class MissionSystem {
   _loadUnlockedLevel() {
     try {
       const raw = Number(localStorage.getItem(STORAGE_KEY));
-      return raw >= 2 ? 2 : 1;
+      if (raw >= 3) return 3;
+      if (raw >= 2) return 2;
+      return 1;
     } catch {
       return 1;
     }
@@ -168,7 +231,7 @@ export class MissionSystem {
   }
 
   startLevel(levelId, shipStartX, resetScore = false) {
-    this.currentLevel = levelId === 2 && this.unlockedLevel >= 2 ? 2 : 1;
+    this.currentLevel = Math.min(this.unlockedLevel, Math.max(1, levelId));
     const cfg = this.getLevelConfig();
     if (resetScore) {
       this.score = 0;
@@ -176,46 +239,76 @@ export class MissionSystem {
 
     this.timeLimit = cfg.timeLimit;
     this.timeRemaining = cfg.timeLimit;
-    this.warn30Fired = false;
-    this.warn15Fired = false;
-    this.warn5Fired = false;
-    this.lastTickSecond = 6;
+    this.elapsedTime = 0;
+    this._syncWarningFlags();
 
     this.missionIndex = 0;
     this.manualDistance = 0;
     this.prevShipX = shipStartX;
     this.pickedUpCount = 0;
     this.placedCount = 0;
+    this.collisionsCount = 0;
+    this.stabilitySum = 0;
+    this.stabilitySamples = 0;
     this.holdTimer = 0;
     this.dockTimer = 0;
     this.levelFinished = false;
+  }
+
+  _syncWarningFlags() {
+    this.warn30Fired = this.timeRemaining <= 30;
+    this.warn15Fired = this.timeRemaining <= 15;
+    this.warn5Fired = this.timeRemaining <= 5;
+    this.lastTickSecond = Math.min(6, Math.ceil(this.timeRemaining) + 1);
   }
 
   getCurrentMission() {
     if (this.currentLevel === 1) {
       return TUTORIAL_MISSIONS[Math.min(this.missionIndex, TUTORIAL_MISSIONS.length - 1)];
     }
+    if (this.currentLevel === 2) {
+      return UNSTABLE_WATERS_MISSIONS[Math.min(this.missionIndex, UNSTABLE_WATERS_MISSIONS.length - 1)];
+    }
     return {
-      id: 'OPEN_SEA_DELIVERY',
-      title: 'OPEN SEA HAUL',
-      instruction: 'Deliver 5+ containers safely to East Terminal (6400m) with 65%+ stability.',
+      id: 'L3_STORM_DELIVERY',
+      title: 'STORM FLEET DELIVERY',
+      instruction: 'Deliver 6+ balanced containers (70%+ stability) to Storm Terminal (6600m)!',
       highlight: 'port',
-      reward: 1200,
+      reward: 1800,
+      requiredCargo: 6,
+      minStability: 70,
+      portLabel: 'STORM TERMINAL',
+      portZone: LEVEL_CONFIGS[3].portZone,
     };
   }
 
+  getActivePortZone() {
+    const m = this.getCurrentMission();
+    if (m.portZone) {
+      return { zone: m.portZone, label: m.portLabel || 'TARGET PORT' };
+    }
+    const cfg = this.getLevelConfig();
+    return { zone: cfg.portZone, label: 'TARGET PORT' };
+  }
+
   getTotalMissions() {
-    return this.currentLevel === 1 ? TUTORIAL_MISSIONS.length : 1;
+    if (this.currentLevel === 1) return TUTORIAL_MISSIONS.length;
+    if (this.currentLevel === 2) return UNSTABLE_WATERS_MISSIONS.length;
+    return 1;
   }
 
   getMissionDisplayNumber() {
-    return this.currentLevel === 1 ? Math.min(this.missionIndex + 1, TUTORIAL_MISSIONS.length) : 1;
+    return Math.min(this.missionIndex + 1, this.getTotalMissions());
+  }
+
+  notifyCollision() {
+    this.collisionsCount += 1;
   }
 
   notifyContainerPickedUp() {
     this.pickedUpCount += 1;
     if (this.currentLevel === 1 && this.getCurrentMission().id === 'PICKUP_CONTAINER') {
-      this._advanceTutorialMission();
+      this._advanceMission();
     }
   }
 
@@ -223,32 +316,49 @@ export class MissionSystem {
     this.placedCount += 1;
     this.score += 75;
     if (this.currentLevel === 1 && this.getCurrentMission().id === 'PLACE_CONTAINER') {
-      this._advanceTutorialMission();
+      this._advanceMission();
     }
   }
 
-  _advanceTutorialMission() {
-    const completed = TUTORIAL_MISSIONS[this.missionIndex];
+  _advanceMission() {
+    const list = this.currentLevel === 1 ? TUTORIAL_MISSIONS : UNSTABLE_WATERS_MISSIONS;
+    const completed = list[this.missionIndex];
     this.score += completed.reward;
     this.holdTimer = 0;
     this.dockTimer = 0;
-    this.sound.playMissionComplete();
-    this.onToast(`MISSION COMPLETE: +${completed.reward} PTS`);
 
-    if (this.missionIndex + 1 < TUTORIAL_MISSIONS.length) {
+    if (completed.timeBonusAdd) {
+      this.timeRemaining += completed.timeBonusAdd;
+      this.timeLimit = Math.max(this.timeLimit, this.timeRemaining);
+      this._syncWarningFlags();
+      this.onToast(`${completed.portLabel} CLEARED! +${completed.reward} PTS · +${completed.timeBonusAdd}s`);
+    } else {
+      this.onToast(`MISSION COMPLETE: +${completed.reward} PTS`);
+    }
+
+    this.sound.playMissionComplete();
+
+    if (this.missionIndex + 1 < list.length) {
       this.missionIndex += 1;
+      const next = list[this.missionIndex];
+      if (next.waveScale && this.onWaveScaleChange) {
+        this.onWaveScaleChange(next.waveScale);
+      }
     }
   }
 
   /**
-   * Evaluates live mission progression, docking checks, and returns UI state.
+   * Evaluates live mission progression, countdown warnings, docking checks, and returns UI state.
    */
-  update(dt, { ship, controls, autoCruise, cargoCount, stability }) {
+  update(dt, { ship, controls, autoCruise, cargoCount, stability, hullHealth }) {
     if (this.levelFinished) {
       return { progress: 1, highlight: null, dockHint: '', warningStage: 0 };
     }
 
     const cfg = this.getLevelConfig();
+    this.elapsedTime += dt;
+    this.stabilitySum += stability;
+    this.stabilitySamples += 1;
 
     // Update countdown clock & 30s / 15s / 5s warning thresholds
     this.timeRemaining = Math.max(0, this.timeRemaining - dt);
@@ -275,7 +385,7 @@ export class MissionSystem {
     }
 
     if (this.timeRemaining <= 0) {
-      this._failLevel(cargoCount, stability);
+      this._failLevel(cargoCount, stability, hullHealth);
       return { progress: 0, highlight: null, dockHint: '', warningStage: 3 };
     }
 
@@ -283,7 +393,6 @@ export class MissionSystem {
     let progress = 0;
     let dockHint = '';
 
-    // Track manual movement distance for Mission 1
     const dx = Math.abs(ship.x - this.prevShipX);
     this.prevShipX = ship.x;
 
@@ -294,7 +403,7 @@ export class MissionSystem {
       }
       progress = Math.min(1, this.manualDistance / 220);
       if (this.manualDistance >= 220) {
-        this._advanceTutorialMission();
+        this._advanceMission();
       }
     } else if (mission.id === 'PICKUP_CONTAINER') {
       progress = 0.1;
@@ -306,22 +415,29 @@ export class MissionSystem {
         this.holdTimer += dt;
         progress = Math.min(1, this.holdTimer / 1.35);
         if (this.holdTimer >= 1.35) {
-          this._advanceTutorialMission();
+          this._advanceMission();
         }
       } else {
         this.holdTimer = Math.max(0, this.holdTimer - dt);
         progress = Math.min(0.85, (stability / 80) * 0.7 + Math.min(cargoCount, 4) * 0.05);
       }
-    } else if (mission.id === 'DELIVER_CARGO' || mission.id === 'OPEN_SEA_DELIVERY') {
-      const { startX, endX, dockX } = cfg.portZone;
+    } else {
+      // Delivery / Final Harbor Navigation mission
+      const portInfo = this.getActivePortZone();
+      const { startX, endX, dockX } = portInfo.zone;
+      const prevDockX =
+        this.currentLevel === 2 && this.missionIndex > 0
+          ? UNSTABLE_WATERS_MISSIONS[this.missionIndex - 1].portZone.dockX
+          : cfg.startX;
+
       const dist = Math.max(0, dockX - ship.x);
-      const totalSpan = Math.max(1, dockX - cfg.startX);
+      const totalSpan = Math.max(1, dockX - prevDockX);
       progress = Math.max(0, Math.min(1, 1 - dist / totalSpan));
 
       const inPortZone = ship.x >= startX && ship.x <= endX;
-      const safeSpeed = Math.abs(ship.vx) <= 58;
-      const minCargo = cfg.requiredCargo;
-      const minStab = cfg.minStability;
+      const safeSpeed = Math.abs(ship.vx) <= (mission.id === 'L2_FINAL_HARBOR' ? 52 : 58);
+      const minCargo = mission.requiredCargo ?? cfg.requiredCargo;
+      const minStab = mission.minStability ?? cfg.minStability;
 
       if (inPortZone) {
         if (cargoCount < minCargo) {
@@ -335,7 +451,11 @@ export class MissionSystem {
           progress = 1;
           dockHint = `SECURING MOORING LINES... ${Math.round((this.dockTimer / 1.0) * 100)}%`;
           if (this.dockTimer >= 1.0) {
-            this._finishLevel(cargoCount, stability);
+            if (this.currentLevel === 2 && this.missionIndex + 1 < UNSTABLE_WATERS_MISSIONS.length) {
+              this._advanceMission();
+            } else {
+              this._finishLevel(cargoCount, stability, hullHealth);
+            }
           }
         }
       } else {
@@ -348,56 +468,76 @@ export class MissionSystem {
     else if (this.timeRemaining <= 15) warningStage = 2;
     else if (this.timeRemaining <= 30) warningStage = 1;
 
+    const activePort = this.getActivePortZone();
     return {
       progress,
       highlight: mission.highlight,
       dockHint,
-      portDistance: Math.max(0, Math.round(cfg.portZone.dockX - ship.x)),
+      portDistance: Math.max(0, Math.round(activePort.zone.dockX - ship.x)),
       warningStage,
     };
   }
 
-  _failLevel(cargoCount, stability) {
+  _failLevel(cargoCount, stability, hullHealth) {
     this.levelFinished = true;
     const cfg = this.getLevelConfig();
+    const mission = this.getCurrentMission();
     if (this.onLevelFailed) {
       this.onLevelFailed({
         levelId: this.currentLevel,
         levelName: cfg.name,
         reason: 'Countdown expired before all balanced containers reached port.',
         cargoCount,
-        requiredCargo: cfg.requiredCargo,
+        requiredCargo: mission.requiredCargo ?? cfg.requiredCargo,
         stability,
+        hullHealth,
         missionProgress: `${this.getMissionDisplayNumber()} / ${this.getTotalMissions()}`,
         totalScore: this.score,
       });
     }
   }
 
-  _finishLevel(cargoCount, stability) {
+  _finishLevel(cargoCount, stability, hullHealth) {
     this.levelFinished = true;
     const mission = this.getCurrentMission();
+    const avgStability = this.stabilitySamples > 0 ? Math.round(this.stabilitySum / this.stabilitySamples) : stability;
+
     const cargoBonus = cargoCount * 90;
-    const stabilityBonus = Math.round(stability * 4);
+    const stabilityBonus = Math.round(avgStability * 4);
     const speedBonus =
       Math.round(this.timeRemaining * 14) +
-      (this.timeRemaining >= this.timeLimit * 0.4
+      (this.timeRemaining >= this.timeLimit * 0.35
         ? 300
-        : this.timeRemaining >= this.timeLimit * 0.2
+        : this.timeRemaining >= this.timeLimit * 0.18
           ? 150
           : 0);
 
-    this.score += mission.reward + cargoBonus + stabilityBonus + speedBonus;
-
     let stars = 1;
-    if (stability >= 65 && this.timeRemaining >= 10) stars = 2;
-    if (stability >= 80 && cargoCount >= 4 && this.timeRemaining >= this.timeLimit * 0.22) stars = 3;
+    if (avgStability >= 68 && hullHealth >= 60 && this.timeRemaining >= 10) stars = 2;
+    if (avgStability >= 78 && hullHealth >= 80 && cargoCount >= 4 && this.timeRemaining >= 18) stars = 3;
 
-    let unlockedNew = false;
+    // Medal & Reward tier
+    let medal = { tier: 'BRONZE', label: '🥉 BRONZE HELMSMAN MEDAL', reward: 150 };
+    if (stars === 3 && this.collisionsCount <= 1 && hullHealth >= 85) {
+      medal = { tier: 'GOLD', label: '🥇 GOLD ADMIRAL MEDAL', reward: 500 };
+    } else if (stars >= 2 && hullHealth >= 60) {
+      medal = { tier: 'SILVER', label: '🥈 SILVER CAPTAIN MEDAL', reward: 300 };
+    }
+
+    this.score += mission.reward + cargoBonus + stabilityBonus + speedBonus + medal.reward;
+
+    let unlockedLevel = this.unlockedLevel;
+    let unlockText = '';
     if (this.currentLevel === 1 && this.unlockedLevel < 2) {
       this.unlockedLevel = 2;
       this._saveUnlockedLevel(2);
-      unlockedNew = true;
+      unlockedLevel = 2;
+      unlockText = '🔓 LEVEL 2 UNLOCKED: UNSTABLE WATERS CHALLENGE';
+    } else if (this.currentLevel === 2 && this.unlockedLevel < 3) {
+      this.unlockedLevel = 3;
+      this._saveUnlockedLevel(3);
+      unlockedLevel = 3;
+      unlockText = '🔓 LEVEL 3 UNLOCKED: STORM FLEET HORIZON';
     }
 
     if (this.onLevelComplete) {
@@ -405,14 +545,22 @@ export class MissionSystem {
         levelId: this.currentLevel,
         levelName: this.getLevelConfig().name,
         stars,
+        medal,
+        missionsCleared: `${this.getTotalMissions()} / ${this.getTotalMissions()}`,
         cargoCount,
         stability,
+        avgStability,
+        hullHealth: Math.round(hullHealth),
+        collisionsCount: this.collisionsCount,
+        elapsedTime: this.elapsedTime,
         timeRemaining: this.timeRemaining,
         speedBonus,
         cargoBonus,
         stabilityBonus,
+        medalReward: medal.reward,
         totalScore: this.score,
-        unlockedLevel2: unlockedNew || this.unlockedLevel >= 2,
+        unlockedLevel,
+        unlockText,
       });
     }
   }
