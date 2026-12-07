@@ -5,6 +5,7 @@ import { EnvironmentSystem } from './environment.js';
 import { CargoShipEntity, ShipParticleSystem } from './ship.js';
 import { SoundSystem } from './audio.js';
 import { CargoContainerSystem } from './cargo.js';
+import { StabilitySystem } from './stability.js';
 
 /**
  * Handles keyboard and responsive touch input for side-scrolling navigation.
@@ -110,6 +111,7 @@ export class GameEngine {
     this.cargo = new CargoContainerSystem(this.sound, this.particles, (msg, isErr) =>
       this._showToast(msg, isErr)
     );
+    this.stability = new StabilitySystem();
     this.input = new InputController(document.getElementById('touch-bar'));
 
     this.state = GameState.PLAYING;
@@ -135,6 +137,10 @@ export class GameEngine {
     this.hudSpeed = document.getElementById('hud-speed');
     this.hudHeading = document.getElementById('hud-heading');
     this.hudCargo = document.getElementById('hud-cargo');
+    this.hudStabilityCard = document.getElementById('hud-stability-card');
+    this.hudStabilityText = document.getElementById('hud-stability-text');
+    this.hudStabilityBar = document.getElementById('hud-stability-bar');
+    this.hudBalanceNeedle = document.getElementById('hud-balance-needle');
     this.hudZone = document.getElementById('hud-zone');
     this.hudDistance = document.getElementById('hud-distance');
     this.hudRouteFill = document.getElementById('hud-route-fill');
@@ -309,8 +315,26 @@ export class GameEngine {
       : controls;
 
     this.environment.update(dt, this.camera);
-    this.ship.update(dt, activeControls, this.environment, this.particles, this.cargo.getTotalWeight());
-    this.cargo.update(dt, this.camera, this.ship);
+
+    const stabilityResult = this.stability.update(
+      dt,
+      this.environment.time,
+      this.cargo.deckContainers,
+      this.sound
+    );
+    if (stabilityResult.shouldDropCargo) {
+      this.cargo.triggerUnstableSlide(stabilityResult.leanSign, this.ship);
+    }
+
+    this.ship.update(
+      dt,
+      activeControls,
+      this.environment,
+      this.particles,
+      this.cargo.getTotalWeight(),
+      this.stability.totalListAngle
+    );
+    this.cargo.update(dt, this.camera, this.ship, this.environment, this.stability.stability);
 
     // Loop voyage gracefully in auto-cruise when reaching the far horizon
     if (this.autoCruise && this.ship.x > WORLD_CONFIG.width - 380) {
@@ -335,6 +359,7 @@ export class GameEngine {
     // Hero G0269 Cargo Ship & wakes sitting in the active ocean plane
     particles.renderBehindShip(renderer, camera);
     ship.render(renderer, camera, environment.time, this.cargo);
+    this.cargo.renderFallingContainers(renderer, camera, ship.scale);
     particles.renderInFrontOfShip(renderer, camera);
 
     // Layer 5 (Foreground multi-frequency ocean waves, sunlight reflections, buoys & mist)
@@ -364,6 +389,21 @@ export class GameEngine {
 
     if (this.hudCargo) {
       this.hudCargo.textContent = `${this.cargo.deckContainers.length} BOX · ${this.cargo.getTotalWeight()} t`;
+    }
+
+    if (this.hudStabilityText) {
+      const pct = this.stability.stability;
+      const isWarn = pct < 60 && pct >= 30;
+      const isCrit = pct < 30;
+      this.hudStabilityText.textContent = `${pct}% · ${this.stability.status}`;
+      this.hudStabilityBar.style.width = `${pct}%`;
+      this.hudStabilityBar.classList.toggle('warning', isWarn);
+      this.hudStabilityBar.classList.toggle('critical', isCrit);
+      this.hudStabilityCard.classList.toggle('warning', isWarn);
+      this.hudStabilityCard.classList.toggle('critical', isCrit);
+
+      const needlePct = 50 + this.stability.imbalance * 44;
+      this.hudBalanceNeedle.style.left = `${needlePct.toFixed(1)}%`;
     }
 
     const pct = Math.max(0, Math.min(100, (this.ship.x / WORLD_CONFIG.width) * 100));

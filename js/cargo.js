@@ -27,9 +27,11 @@ export class CargoContainerSystem {
     this.onStatusMessage = onStatusMessage;
 
     this.deckContainers = [];
+    this.fallingContainers = [];
     this.stagingBay = [];
     this.dragState = null;
     this.hoverPreview = null;
+    this.instabilityRatio = 0;
 
     this.trayRoot = document.getElementById('cargo-staging-items');
     this.trayPanel = document.getElementById('cargo-staging-bar');
@@ -97,8 +99,67 @@ export class CargoContainerSystem {
 
   clearDeck() {
     this.deckContainers = [];
+    this.fallingContainers = [];
     this.sound.playInvalid();
     this._notify('CARGO DECK CLEARED');
+  }
+
+  /**
+   * Detaches the highest/outermost container on the leaning side to slide & fall overboard.
+   */
+  triggerUnstableSlide(leanSign, ship) {
+    if (this.deckContainers.length === 0) return;
+
+    const deckCenter = (DECK_GRID.slots - 1) * 0.5;
+    let bestIdx = -1;
+    let bestScore = -Infinity;
+
+    for (let i = 0; i < this.deckContainers.length; i++) {
+      const c = this.deckContainers[i];
+      if (this.hasContainerAbove(c)) continue; // Only exposed top containers break loose first
+      const centerSlot = c.slot + (c.span - 1) * 0.5;
+      const sideScore = (centerSlot - deckCenter) * leanSign;
+      const score = c.tier * 4 + sideScore;
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+
+    if (bestIdx === -1) return;
+
+    const [c] = this.deckContainers.splice(bestIdx, 1);
+    const rect = this.getContainerLocalRect(c);
+
+    // Emit twist-lock snap sparks
+    const breakWorld = this.shipLocalToWorld(rect.x + rect.w * 0.5, rect.y + rect.h, ship);
+    this._emitPlaceBurst(breakWorld.x, breakWorld.y, '#fb7185', c.span);
+
+    this.sound.playSlideBreak();
+    this._notify(`CRITICAL LIST! ${c.label} BREAKING LOOSE!`, true);
+
+    this.fallingContainers.push({
+      uid: c.uid,
+      label: c.label,
+      color: c.color,
+      weight: c.weight,
+      span: c.span,
+      width: rect.w,
+      height: rect.h,
+      phase: 'sliding', // 'sliding' -> 'falling' -> 'sinking'
+      localX: rect.x,
+      localY: rect.y,
+      localVx: leanSign * 42,
+      worldX: breakWorld.x,
+      worldY: breakWorld.y,
+      worldVx: 0,
+      worldVy: 0,
+      angle: ship.getTotalTilt(),
+      angularVel: leanSign * 1.4,
+      alpha: 1,
+      sinkTimer: 0,
+      leanSign,
+    });
   }
 
   getTotalWeight() {
@@ -480,7 +541,7 @@ export class CargoContainerSystem {
     const ux = (px - sx) / (flipScaleX * ship.scale);
     const uy = (py - sy) / ship.scale;
 
-    const angle = -(ship.pitch + ship.turnHeel);
+    const angle = -ship.getTotalTilt();
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     return {
@@ -490,7 +551,7 @@ export class CargoContainerSystem {
   }
 
   shipLocalToWorld(lx, ly, ship) {
-    const angle = ship.pitch + ship.turnHeel;
+    const angle = ship.getTotalTilt();
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     const rx = lx * cos - ly * sin;
@@ -503,7 +564,9 @@ export class CargoContainerSystem {
     };
   }
 
-  update(dt, camera, ship) {
+  update(dt, camera, ship, environment, stability = 100) {
+    this.instabilityRatio = Math.max(0, (42 - stability) / 42);
+
     // Update spring stacking drop & shake animations on deck containers
     for (const c of this.deckContainers) {
       if (c.animYOffset < 0 || Math.abs(c.animVy) > 1) {
@@ -527,6 +590,9 @@ export class CargoContainerSystem {
       }
     }
 
+    // Update sliding, falling & water-impact physics
+    this._updateFallingContainers(dt, ship, environment);
+
     // Update drag tilt & live snap preview
     if (this.dragState) {
       const dx = this.dragState.pointerX - this.dragState.prevPointerX;
@@ -541,6 +607,127 @@ export class CargoContainerSystem {
         camera,
         ship
       );
+    }
+  }
+
+  _updateFallingContainers(dt, ship, environment) {
+    const horizonY = window.innerHeight * 0.55;
+
+    for (let i = this.fallingContainers.length - 1; i >= 0; i--) {
+      const f = this.fallingContainers[i];
+
+      if (f.phase === 'sliding') {
+        // Slide along the tilted ship deck slope
+        const slideAccel = Math.sin(ship.getTotalTilt()) * 460 + f.leanSign * 65;
+        f.localVx += slideAccel * dt;
+        f.localX += f.localVx * dt;
+
+        // Collision detection against remaining stacked deck containers
+        let hitObstacle = false;
+        for (const other of this.deckContainers) {
+          const oRect = this.getContainerLocalRect(other);
+          const overlapY = f.localY + f.height > oRect.y + 3 && f.localY < oRect.y + oRect.h - 3;
+          const overlapX = f.localX + f.width > oRect.x && f.localX < oRect.x + oRect.w;
+          if (overlapX && overlapY) {
+            hitObstacle = true;
+            other.shakeTimer = 0.25;
+            this.sound.playSnap(1);
+            const hitWorld = this.shipLocalToWorld(f.localX + f.width * 0.5, f.localY + f.height * 0.5, ship);
+            this._emitPlaceBurst(hitWorld.x, hitWorld.y, '#fbbf24', 1);
+
+            // Launch off obstacle toward the water
+            f.phase = 'falling';
+            f.worldX = hitWorld.x;
+            f.worldY = hitWorld.y;
+            const dirSign = ship.visualFacing >= 0 ? 1 : -1;
+            f.worldVx = ship.vx + f.localVx * 0.55 * dirSign;
+            f.worldVy = -68;
+            f.angle = ship.getTotalTilt();
+            f.angularVel = f.leanSign * dirSign * 3.2;
+            break;
+          }
+        }
+
+        if (hitObstacle) continue;
+
+        // Check if container has slid clear of the ship hull or dropped off its stack edge
+        const pastStern = f.localX + f.width < -128;
+        const pastBow = f.localX > 138;
+        const aboveDeck = f.localY + f.height < DECK_GRID.deckY - 2;
+        if (pastStern || pastBow || aboveDeck) {
+          const worldPt = this.shipLocalToWorld(f.localX + f.width * 0.5, f.localY + f.height * 0.5, ship);
+          f.phase = 'falling';
+          f.worldX = worldPt.x;
+          f.worldY = worldPt.y;
+          const dirSign = ship.visualFacing >= 0 ? 1 : -1;
+          f.worldVx = ship.vx + f.localVx * dirSign;
+          f.worldVy = Math.abs(f.localVx) * 0.25;
+          f.angle = ship.getTotalTilt();
+          f.angularVel = f.leanSign * dirSign * 2.4;
+        }
+      } else if (f.phase === 'falling') {
+        f.worldVy += 560 * dt;
+        f.worldX += f.worldVx * dt;
+        f.worldY += f.worldVy * dt;
+        f.angle += f.angularVel * dt;
+
+        // Ocean surface collision detection
+        const waterY = horizonY + 46 + environment.getWaveHeight(f.worldX);
+        if (f.worldY + f.height * 0.5 >= waterY) {
+          f.phase = 'sinking';
+          f.worldY = waterY;
+          f.worldVy = 32;
+          f.angularVel *= 0.25;
+
+          this.sound.playSplash(f.weight);
+          ship.addCargoImpact(-f.weight * 0.65);
+          this._emitWaterSplash(f.worldX, waterY, f.span);
+        }
+      } else if (f.phase === 'sinking') {
+        f.sinkTimer += dt;
+        f.worldVx *= Math.pow(0.22, dt);
+        f.worldX += f.worldVx * dt;
+        f.worldY += f.worldVy * dt;
+        f.angle += f.angularVel * dt;
+        f.angularVel *= Math.pow(0.35, dt);
+        f.alpha = Math.max(0, 1 - f.sinkTimer / 1.7);
+
+        if (f.alpha <= 0.01) {
+          this.fallingContainers.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  _emitWaterSplash(worldX, waterY, span) {
+    const droplets = 14 + span * 4;
+    for (let i = 0; i < droplets; i++) {
+      this.particles.spawn({
+        layer: 'front',
+        kind: 'circle',
+        x: worldX + (Math.random() - 0.5) * span * 20,
+        y: waterY,
+        vx: (Math.random() - 0.5) * 140,
+        vy: -75 - Math.random() * 115,
+        size: 3.5 + Math.random() * 2.5,
+        endSize: 1.2,
+        lifetime: 0.75 + Math.random() * 0.35,
+        alpha: 0.9,
+        color: i % 2 === 0 ? '#f0f9ff' : '#bae6fd',
+      });
+    }
+    for (let r = 0; r < 3; r++) {
+      this.particles.spawn({
+        layer: 'back',
+        kind: 'ring',
+        x: worldX,
+        y: waterY + 4,
+        size: 16 + r * 8,
+        endSize: 82 + span * 18 + r * 20,
+        lifetime: 0.9 + r * 0.2,
+        alpha: 0.7 - r * 0.15,
+        color: '#e0f2fe',
+      });
     }
   }
 
@@ -562,9 +749,13 @@ export class CargoContainerSystem {
 
     // Render placed containers sorted bottom-to-top
     const sorted = [...this.deckContainers].sort((a, b) => a.tier - b.tier);
+    const nowSec = performance.now() * 0.001;
     for (const c of sorted) {
       const rect = this.getContainerLocalRect(c);
-      const shakeX = c.shakeTimer > 0 ? Math.sin(c.shakeTimer * 55) * 3 : 0;
+      const clickShake = c.shakeTimer > 0 ? Math.sin(c.shakeTimer * 55) * 3 : 0;
+      const instabilityTremor =
+        this.instabilityRatio > 0 ? Math.sin(nowSec * 38 + c.uid * 2.1) * this.instabilityRatio * (1 + c.tier * 0.45) * 1.4 : 0;
+      const shakeX = clickShake + instabilityTremor;
       const pulseScale = 1 + c.scalePulse * 0.08;
 
       ctx.save();
@@ -572,6 +763,12 @@ export class CargoContainerSystem {
       ctx.scale(pulseScale, pulseScale);
       this._drawContainerSprite(ctx, -rect.w * 0.5, -rect.h * 0.5, rect.w, rect.h, c.color, c.label, dir);
       ctx.restore();
+    }
+
+    // Render containers currently sliding across the ship deck
+    for (const f of this.fallingContainers) {
+      if (f.phase !== 'sliding') continue;
+      this._drawContainerSprite(ctx, f.localX, f.localY, f.width, f.height, f.color, f.label, dir);
     }
 
     // Render live snap preview ghost on the deck
@@ -591,6 +788,27 @@ export class CargoContainerSystem {
       ctx.fillRect(ghost.x, ghost.y, ghost.w, ghost.h);
       ctx.strokeRect(ghost.x, ghost.y, ghost.w, ghost.h);
       ctx.restore();
+    }
+  }
+
+  /**
+   * Renders airborne falling and water-sinking containers in world space.
+   */
+  renderFallingContainers(renderer, camera, shipScale = 1) {
+    const { ctx } = renderer;
+    for (const f of this.fallingContainers) {
+      if (f.phase === 'sliding') continue;
+      const sx = camera.worldToScreenX(f.worldX, 1.0);
+      if (sx < -120 || sx > renderer.width + 120) continue;
+
+      ctx.save();
+      ctx.globalAlpha = f.alpha;
+      ctx.translate(sx, f.worldY + camera.swayY);
+      ctx.rotate(f.angle);
+      ctx.scale(shipScale, shipScale);
+      this._drawContainerSprite(ctx, -f.width * 0.5, -f.height * 0.5, f.width, f.height, f.color, f.label, 1);
+      ctx.restore();
+      renderer.countDraw();
     }
   }
 

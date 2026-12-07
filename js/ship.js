@@ -145,6 +145,7 @@ export class CargoShipEntity {
     this.isTurning = false;
     this.pitch = 0;
     this.turnHeel = 0;
+    this.listAngle = 0;
     this.draftY = 0;
     this.impactDip = 0;
     this.impactVel = 0;
@@ -152,6 +153,10 @@ export class CargoShipEntity {
     this.smokeTimer = 0;
     this.wakeTimer = 0;
     this.turnSplashTimer = 0;
+  }
+
+  getTotalTilt() {
+    return this.pitch + this.turnHeel + this.listAngle;
   }
 
   addCargoImpact(weight = 24) {
@@ -166,7 +171,8 @@ export class CargoShipEntity {
    * @param {ShipParticleSystem} particles
    * @param {number} cargoWeight
    */
-  update(dt, controls, environment, particles, cargoWeight = 0) {
+  update(dt, controls, environment, particles, cargoWeight = 0, listAngle = 0) {
+    this.listAngle = listAngle;
     const { steerX, steerY, brake } = controls;
 
     // 1. Update heading target & smooth turning interpolation
@@ -353,7 +359,7 @@ export class CargoShipEntity {
     this._drawWaterlineWake(ctx, dir, speedRatio, time);
 
     ctx.scale(flipScaleX * this.scale, this.scale);
-    ctx.rotate(this.pitch + this.turnHeel);
+    ctx.rotate(this.getTotalTilt());
 
     // 1. Interactive Stacked Cargo Containers + Snap Ghost on Main Deck
     if (cargoSystem) {
