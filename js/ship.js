@@ -251,10 +251,15 @@ export class CargoShipEntity {
     const waveSlope = environment.getWaveSlope(this.x);
     const speedRatio = Math.min(1, Math.abs(this.vx) / this.maxSpeed);
 
+    const stormAmp = 1 + (environment.stormIntensity || 0) * 0.45;
     const bowLift = -(this.vx / this.maxSpeed) * 0.024;
     const turnBob = this.isTurning ? Math.sin(environment.time * 7) * 0.018 : 0;
-    const targetPitch = waveSlope * 0.72 + bowLift + steerY * 0.02 + turnBob;
+    const targetPitch = waveSlope * 0.72 * stormAmp + bowLift + steerY * 0.02 + turnBob;
     this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 6.5);
+
+    if (particles && Math.abs(waveSlope) > 0.14 && (environment.stormIntensity || 0) > 0.2 && Math.random() < 0.28) {
+      particles.emitWaterSplash(this.x + (Math.random() - 0.5) * 90, window.innerHeight * 0.55 + 32, 4);
+    }
 
     const targetHeel = this.isTurning ? Math.sin((1 - Math.abs(this.visualFacing)) * Math.PI) * 0.06 : 0;
     this.turnHeel += (targetHeel - this.turnHeel) * Math.min(1, dt * 7);

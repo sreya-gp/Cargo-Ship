@@ -31,6 +31,7 @@ export class EnvironmentSystem {
     this.sunScreenRatioX = 0.66;
     this.waveScale = 1.0;
     this.targetWaveScale = 1.0;
+    this.waveDirection = 1;
 
     // Dynamic weather state (0 = clear, 0.45 = rain, 1.0 = severe storm)
     this.stormIntensity = 0;
@@ -262,12 +263,22 @@ export class EnvironmentSystem {
   /**
    * Multi-frequency wave height at world X used both for rendering and hero ship buoyancy.
    */
+  getWaveDirection() {
+    return this.waveDirection;
+  }
+
   getWaveHeight(worldX, time = this.time) {
+    const dir = this.waveDirection || 1;
+    const stormSwell =
+      this.stormIntensity > 0.05
+        ? Math.sin(worldX * 0.0065 - time * 2.3 * dir) * 11.5 * this.stormIntensity
+        : 0;
     return (
-      (Math.sin(worldX * 0.011 + time * 1.9) * 8.5 +
-        Math.cos(worldX * 0.023 - time * 1.35) * 4.2 +
+      (Math.sin(worldX * 0.011 + time * 1.9 * dir) * 8.5 +
+        Math.cos(worldX * 0.023 - time * 1.35 * dir) * 4.2 +
         Math.sin(worldX * 0.041 + time * 2.7) * 2.1) *
-      this.waveScale
+        this.waveScale +
+      stormSwell
     );
   }
 
