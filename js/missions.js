@@ -210,6 +210,7 @@ export class MissionSystem {
   _loadUnlockedLevel() {
     try {
       const raw = Number(localStorage.getItem(STORAGE_KEY));
+      if (raw >= 4) return 4;
       if (raw >= 3) return 3;
       if (raw >= 2) return 2;
       return 1;
@@ -538,8 +539,16 @@ export class MissionSystem {
       this.unlockedLevel = 3;
       this._saveUnlockedLevel(3);
       unlockedLevel = 3;
-      unlockText = '🔓 LEVEL 3 UNLOCKED: STORM FLEET HORIZON';
+      unlockText = '🔓 LEVEL 3 UNLOCKED: INDUSTRIAL CARGO HARBOR';
+    } else if (this.currentLevel === 3 && this.unlockedLevel < 4) {
+      this.unlockedLevel = 4;
+      this._saveUnlockedLevel(4);
+      unlockedLevel = 4;
+      unlockText = '🔓 LEVEL 4 UNLOCKED: OPEN OCEAN LOGISTICS';
     }
+
+    const accuracy = Math.max(0, Math.min(100, Math.round(100 - this.collisionsCount * 12)));
+    const cargoSafety = Math.max(0, Math.min(100, Math.round((avgStability * 0.55) + (hullHealth * 0.45))));
 
     if (this.onLevelComplete) {
       this.onLevelComplete({
@@ -551,6 +560,8 @@ export class MissionSystem {
         cargoCount,
         stability,
         avgStability,
+        accuracy,
+        cargoSafety,
         hullHealth: Math.round(hullHealth),
         collisionsCount: this.collisionsCount,
         elapsedTime: this.elapsedTime,
