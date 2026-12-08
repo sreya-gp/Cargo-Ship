@@ -136,6 +136,7 @@ export class GameEngine {
     this.renderer = new CanvasRenderer(this.canvas);
     this.camera = new Camera2D();
     this.environment = new EnvironmentSystem();
+    this.environment.onThunder = (intensity) => this.sound.playThunder(intensity);
     this.particles = new ShipParticleSystem(360);
     this.sound = new SoundSystem();
     this.ship = new CargoShipEntity(620);
@@ -556,6 +557,7 @@ export class GameEngine {
       this._update(dt);
     } else if (this.state === GameState.LEVEL_COMPLETE || this.state === GameState.GAME_OVER) {
       this.environment.update(dt, this.camera);
+    this.ship.vx += this.environment.getWindForce() * dt * 0.45;
       this.obstacles.update(dt, this.environment.time);
       this.particles.update(dt);
       this.confetti.update(dt);
@@ -624,6 +626,7 @@ export class GameEngine {
       : shipControls;
 
     this.environment.update(dt, this.camera);
+    this.ship.vx += this.environment.getWindForce() * dt * 0.45;
     this.obstacles.update(dt, this.environment.time, this.ship);
 
     const waveSlope = this.environment.getWaveSlope(this.ship.x);
@@ -747,6 +750,7 @@ export class GameEngine {
     this.obstacles.renderFrontObstacles(renderer, camera, environment, ship);
     this.navigation.renderFrontStructures(renderer, camera, environment, ship);
     particles.renderInFrontOfShip(renderer, camera);
+    this.environment.renderWeatherOverlay(renderer);
 
     // Layer 5 (Foreground multi-frequency ocean waves, sunlight reflections, buoys & mist)
     environment.renderForegroundLayer(renderer, camera);

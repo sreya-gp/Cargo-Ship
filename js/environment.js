@@ -31,10 +31,31 @@ export class EnvironmentSystem {
     this.sunScreenRatioX = 0.66;
     this.waveScale = 1.0;
     this.targetWaveScale = 1.0;
+
+    // Dynamic weather state (0 = clear, 0.45 = rain, 1.0 = severe storm)
+    this.stormIntensity = 0;
+    this.targetStormIntensity = 0;
+    this.windForce = 0;
+    this.windGustPhase = 0;
+    this.lightningFlash = 0;
+    this.lightningTimer = 5.0;
+    this.lightningBolt = null;
+    this.onThunder = null;
+    this.rainDrops = Array.from({ length: 130 }, () => ({
+      x: Math.random() * 1800,
+      y: Math.random() * 900,
+      len: 14 + Math.random() * 18,
+      speed: 520 + Math.random() * 260,
+    }));
   }
 
   setWaveScale(scale) {
     this.targetWaveScale = scale;
+    this.targetStormIntensity = scale <= 1.05 ? 0 : Math.min(1, (scale - 1.0) / 1.05);
+  }
+
+  getWindForce() {
+    return this.windForce;
   }
 
   initialize() {
@@ -280,6 +301,42 @@ export class EnvironmentSystem {
       fog.x += fog.speed * dt;
       if (fog.x > 3100) fog.x = -420;
       if (fog.x < -450) fog.x = 3050;
+    }
+
+    // Smooth weather transitions, wind gusts, rain, and lightning
+    this.stormIntensity += (this.targetStormIntensity - this.stormIntensity) * Math.min(1, 0.45 * dt);
+    this.windGustPhase += dt * 1.15;
+    this.windForce = -(22 + 28 * Math.sin(this.windGustPhase)) * this.stormIntensity;
+    this.lightningFlash = Math.max(0, this.lightningFlash - dt * 2.8);
+
+    if (this.stormIntensity > 0.15) {
+      const w = typeof window !== 'undefined' ? window.innerWidth : 1400;
+      const h = typeof window !== 'undefined' ? window.innerHeight : 800;
+      for (const drop of this.rainDrops) {
+        drop.x += this.windForce * 2.6 * dt;
+        drop.y += drop.speed * (0.7 + this.stormIntensity * 0.5) * dt;
+        if (drop.y > h) {
+          drop.y = -25;
+          drop.x = Math.random() * (w + 300);
+        }
+        if (drop.x < -80) drop.x = w + 60;
+      }
+
+      if (this.stormIntensity > 0.45) {
+        this.lightningTimer -= dt;
+        if (this.lightningTimer <= 0) {
+          this.lightningTimer = 3.5 + Math.random() * 5.5;
+          this.lightningFlash = 0.95;
+          const bx = 120 + Math.random() * (w - 240);
+          this.lightningBolt = [
+            { x: bx, y: 0 },
+            { x: bx + (Math.random() - 0.5) * 60, y: h * 0.18 },
+            { x: bx + (Math.random() - 0.5) * 80, y: h * 0.34 },
+            { x: bx + (Math.random() - 0.5) * 70, y: h * 0.52 },
+          ];
+          if (this.onThunder) this.onThunder(this.stormIntensity);
+        }
+      }
     }
 
     // Distant horizon ships steam independently
@@ -1500,5 +1557,64 @@ export class EnvironmentSystem {
     ctx.fillStyle = haze;
     ctx.fillRect(0, horizonY - 40, width, height - (horizonY - 40));
     renderer.countDraw();
+  }
+
+  /**
+   * Renders dynamic storm sky darkening, lightning bolts & flashes, heavy rain, and ocean fog.
+   */
+  renderWeatherOverlay(renderer) {
+    if (this.stormIntensity <= 0.02 && this.lightningFlash <= 0.01) return;
+    const { ctx, width, height } = renderer;
+    const horizonY = height * 0.55;
+
+    // 1. Stormy dark sky & ocean fog tint
+    if (this.stormIntensity > 0.02) {
+      ctx.save();
+      ctx.fillStyle = `rgba(10, 18, 32, ${(this.stormIntensity * 0.36).toFixed(3)})`;
+      ctx.fillRect(0, 0, width, height);
+
+      // Dense ocean fog near horizon
+      const fogGrad = ctx.createLinearGradient(0, horizonY - 60, 0, horizonY + 120);
+      fogGrad.addColorStop(0, 'rgba(148, 163, 184, 0)');
+      fogGrad.addColorStop(0.5, `rgba(148, 163, 184, ${(this.stormIntensity * 0.22).toFixed(3)})`);
+      fogGrad.addColorStop(1, 'rgba(148, 163, 184, 0)');
+      ctx.fillStyle = fogGrad;
+      ctx.fillRect(0, horizonY - 60, width, 180);
+
+      // Heavy diagonal rain streaks
+      const rainCount = Math.floor(this.rainDrops.length * this.stormIntensity);
+      ctx.strokeStyle = `rgba(203, 213, 225, ${(0.25 + this.stormIntensity * 0.35).toFixed(2)})`;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      for (let i = 0; i < rainCount; i++) {
+        const d = this.rainDrops[i];
+        const dx = this.windForce * 0.08;
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x + dx, d.y + d.len);
+      }
+      ctx.stroke();
+      ctx.restore();
+      renderer.countDraw();
+    }
+
+    // 2. Cinematic lightning bolt & screen flash
+    if (this.lightningFlash > 0.02) {
+      ctx.save();
+      ctx.fillStyle = `rgba(224, 242, 254, ${(this.lightningFlash * 0.38).toFixed(3)})`;
+      ctx.fillRect(0, 0, width, height);
+
+      if (this.lightningBolt && this.lightningFlash > 0.35) {
+        ctx.strokeStyle = `rgba(240, 249, 255, ${Math.min(1, this.lightningFlash).toFixed(2)})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        this.lightningBolt.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        ctx.stroke();
+      }
+      ctx.restore();
+      renderer.countDraw();
+    }
   }
 }
