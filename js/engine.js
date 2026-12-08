@@ -633,7 +633,9 @@ export class GameEngine {
       this.cargo.deckContainers,
       this.sound,
       waveSlope,
-      this.environment.waveScale
+      this.environment.waveScale,
+      this.ship.vx,
+      this.ship.isTurning
     );
     if (stabilityResult.shouldDropCargo) {
       this.cargo.triggerUnstableSlide(stabilityResult.leanSign, this.ship);

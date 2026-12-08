@@ -20,7 +20,7 @@ export class StabilitySystem {
     this.warningCooldown = 0;
   }
 
-  update(dt, time, deckContainers, soundSystem, waveSlope = 0, waveScale = 1) {
+  update(dt, time, deckContainers, soundSystem, waveSlope = 0, waveScale = 1, shipVx = 0, shipTurning = false) {
     this.warningCooldown = Math.max(0, this.warningCooldown - dt);
 
     // 1. Calculate torque and top-heavy factor from placed containers
@@ -40,11 +40,15 @@ export class StabilitySystem {
       totalWeight += c.weight;
     }
 
-    // Dynamic ocean wave movement exerts lateral/pitch torque on vessel balance
+    // Dynamic ocean wave movement + ship movement/turning inertia exert torque on vessel balance
     const waveImbalance = Math.sin(waveSlope) * (0.28 + 0.16 * waveScale);
+    const movementImbalance = (shipVx / 210) * 0.08 + (shipTurning ? Math.sign(shipVx || 1) * 0.12 : 0);
     const maxSafeTorque = 190;
     const cargoImbalance = totalWeight > 0 ? rawTorque / maxSafeTorque : 0;
-    const combinedImbalance = cargoImbalance + waveImbalance * (deckContainers.length > 0 ? 0.55 : 0.25);
+    const combinedImbalance =
+      cargoImbalance +
+      waveImbalance * (deckContainers.length > 0 ? 0.55 : 0.25) +
+      movementImbalance * (deckContainers.length > 0 ? 0.6 : 0.2);
     this.imbalance = Math.max(-1, Math.min(1, combinedImbalance));
 
     const waveStabilityDrag = Math.abs(waveImbalance) * (10 + waveScale * 4);
