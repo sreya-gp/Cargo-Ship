@@ -30,10 +30,11 @@ export class EnvironmentSystem {
     this.nearSeagulls = [];
     this.sunScreenRatioX = 0.66;
     this.waveScale = 1.0;
+    this.targetWaveScale = 1.0;
   }
 
   setWaveScale(scale) {
-    this.waveScale = scale;
+    this.targetWaveScale = scale;
   }
 
   initialize() {
@@ -258,6 +259,7 @@ export class EnvironmentSystem {
 
   update(dt) {
     this.time += dt;
+    this.waveScale += (this.targetWaveScale - this.waveScale) * Math.min(1, dt * 1.4);
 
     // Clouds drift continuously
     for (const cloud of this.clouds) {
