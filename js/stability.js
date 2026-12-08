@@ -34,9 +34,10 @@ export class StabilitySystem {
       const centerSlot = c.slot + (c.span - 1) * 0.5 + slideSlots;
       const leverArm = centerSlot - deckCenter; // negative = stern/left, positive = bow/right
       const tierAmplifier = 1 + c.tier * 0.35;
+      const catMult = c.torqueMult || 1.0;
 
-      rawTorque += c.weight * leverArm * tierAmplifier;
-      topHeavyLoad += c.weight * Math.max(0, c.tier - 1) * 0.38;
+      rawTorque += c.weight * leverArm * tierAmplifier * catMult;
+      topHeavyLoad += c.weight * Math.max(0, c.tier - 1) * 0.38 * catMult;
       totalWeight += c.weight;
     }
 

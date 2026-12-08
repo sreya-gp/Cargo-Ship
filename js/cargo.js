@@ -14,6 +14,13 @@ export const CONTAINER_SPECS = Object.freeze({
   3: { span: 3, width: 88, height: 17, weight: 36, label: '60ft' },
 });
 
+export const CARGO_CATEGORIES = Object.freeze([
+  { id: 'LIGHT', tag: 'L', mult: 0.7, torqueMult: 0.85 },
+  { id: 'MEDIUM', tag: 'M', mult: 1.0, torqueMult: 1.0 },
+  { id: 'HEAVY', tag: 'H', mult: 1.45, torqueMult: 1.45 },
+  { id: 'FRAGILE', tag: 'F', mult: 0.8, torqueMult: 0.9 },
+]);
+
 let nextContainerUid = 1;
 
 /**
@@ -61,8 +68,9 @@ export class CargoContainerSystem {
     this._refillStagingBay();
   }
 
-  _placeImmediate(slot, tier, span, color) {
+  _placeImmediate(slot, tier, span, color, categoryId = 'MEDIUM') {
     const spec = CONTAINER_SPECS[span];
+    const cat = CARGO_CATEGORIES.find((c) => c.id === categoryId) || CARGO_CATEGORIES[1];
     this.deckContainers.push({
       uid: nextContainerUid++,
       slot,
@@ -70,7 +78,10 @@ export class CargoContainerSystem {
       span,
       width: spec.width,
       height: spec.height,
-      weight: spec.weight,
+      weight: Math.round(spec.weight * cat.mult),
+      category: cat.id,
+      categoryTag: cat.tag,
+      torqueMult: cat.torqueMult,
       label: spec.label,
       color,
       slideOffsetX: 0,
@@ -88,13 +99,17 @@ export class CargoContainerSystem {
     for (let i = 0; i < needed; i++) {
       const span = spanChoices[(nextContainerUid + i) % spanChoices.length];
       const spec = CONTAINER_SPECS[span];
+      const cat = CARGO_CATEGORIES[(nextContainerUid + i) % CARGO_CATEGORIES.length];
       const color = PALETTE.containerColors[(nextContainerUid * 2 + i) % PALETTE.containerColors.length];
       this.stagingBay.push({
         uid: nextContainerUid++,
         span,
         width: spec.width,
         height: spec.height,
-        weight: spec.weight,
+        weight: Math.round(spec.weight * cat.mult),
+        category: cat.id,
+        categoryTag: cat.tag,
+        torqueMult: cat.torqueMult,
         label: spec.label,
         color,
       });
@@ -722,12 +737,24 @@ export class CargoContainerSystem {
     }
 
     // Prevent overlap at targetTier and ensure full support beneath every slot when tier > 0
+    const draggingCat = this.dragState?.container?.category;
+    if (draggingCat === 'HEAVY' && targetTier >= 2) {
+      return { slot, tier: targetTier, span, valid: false, reason: 'HEAVY CARGO: MAX TIER 2' };
+    }
     for (let s = slot; s < slot + span; s++) {
       if (this.isCellOccupied(s, targetTier)) {
         return { slot, tier: targetTier, span, valid: false, reason: 'CONTAINER OVERLAP BLOCKED' };
       }
-      if (targetTier > 0 && !this.isCellOccupied(s, targetTier - 1)) {
-        return { slot, tier: targetTier, span, valid: false, reason: 'NEEDS FULL SUPPORT BELOW' };
+      if (targetTier > 0) {
+        const below = this.deckContainers.find(
+          (c) => c.tier === targetTier - 1 && s >= c.slot && s < c.slot + c.span
+        );
+        if (!below) {
+          return { slot, tier: targetTier, span, valid: false, reason: 'NEEDS FULL SUPPORT BELOW' };
+        }
+        if (below.category === 'FRAGILE') {
+          return { slot, tier: targetTier, span, valid: false, reason: 'FRAGILE: DO NOT STACK ON TOP' };
+        }
       }
     }
 
@@ -1149,6 +1176,32 @@ export class CargoContainerSystem {
       ctx.font = '700 8px "Cascadia Code", Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(nearSternEdge || nearBowEdge ? '⚠ EDGE! GRAB!' : '⚠ SLIDING!', 0, 0);
+      ctx.restore();
+    }
+
+    // Render live Center of Gravity (CoG) balance crosshair on deck
+    if (this.deckContainers.length > 0) {
+      let massSum = 120;
+      let mx = 120 * 2.5;
+      let my = 120 * -0.4;
+      for (const c of this.deckContainers) {
+        const cx = c.slot + (c.span - 1) * 0.5 + (c.slideOffsetX || 0) / DECK_GRID.slotWidth;
+        massSum += c.weight;
+        mx += c.weight * cx;
+        my += c.weight * (c.tier + 0.5);
+      }
+      const cogX = DECK_GRID.originX + (mx / massSum + 0.5) * DECK_GRID.slotWidth;
+      const cogY = DECK_GRID.deckY - Math.max(4, (my / massSum) * 14);
+      ctx.save();
+      ctx.strokeStyle = this.instabilityRatio > 0.35 ? '#fb7185' : '#34d399';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(cogX, cogY, 5, 0, Math.PI * 2);
+      ctx.moveTo(cogX - 8, cogY);
+      ctx.lineTo(cogX + 8, cogY);
+      ctx.moveTo(cogX, cogY - 8);
+      ctx.lineTo(cogX, cogY + 8);
+      ctx.stroke();
       ctx.restore();
     }
 
