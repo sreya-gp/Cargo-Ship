@@ -90,7 +90,7 @@ window.addEventListener('DOMContentLoaded', () => {
   function renderLevelCards() {
     if (!levelGrid) return;
     levelGrid.innerHTML = '';
-    [1, 2, 3].forEach((id) => {
+    Object.keys(LEVEL_CONFIGS).map(Number).sort((a, b) => a - b).forEach((id) => {
       const cfg = LEVEL_CONFIGS[id];
       const unlocked = engine.missions.unlockedLevel >= id;
       const tile = document.createElement('button');
