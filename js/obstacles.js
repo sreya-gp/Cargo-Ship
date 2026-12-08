@@ -153,9 +153,35 @@ export class ObstacleAndPlatformSystem {
         vx: 0,
       });
     });
+    // 5. Small Patrol & Fishing Boats with intelligent lane-avoidance & patrol patterns
+    const boatSpecs = [
+      { x: 1920, lane: -0.45, speed: 62, range: 260, color: '#0284c7' },
+      { x: 3560, lane: 0.45, speed: -74, range: 300, color: '#059669' },
+      ...(levelId >= 2 ? [{ x: 5120, lane: 0.0, speed: 88, range: 280, color: '#7c3aed' }] : []),
+    ];
+
+    boatSpecs.forEach((b, idx) => {
+      this.obstacles.push({
+        kind: 'boat',
+        label: 'SMALL HARBOR BOAT',
+        x: b.x,
+        baseX: b.x,
+        laneOffset: b.lane,
+        baseLane: b.lane,
+        speed: b.speed * speedMult,
+        range: b.range,
+        radiusX: 28,
+        laneBand: 0.44,
+        damage: 15,
+        scorePenalty: 90,
+        phase: idx * 1.6,
+        color: b.color,
+        vx: b.speed,
+      });
+    });
   }
 
-  update(dt, time) {
+  update(dt, time, ship = null) {
     for (const obs of this.obstacles) {
       if (obs.kind === 'barrel') {
         const prevX = obs.x;
@@ -170,6 +196,19 @@ export class ObstacleAndPlatformSystem {
           obs.laneOffset = Math.max(-0.92, Math.min(0.92, Math.sin(time * obs.speed + obs.phase) * obs.range));
         }
         obs.vx = (obs.x - prevX) / Math.max(dt, 0.001);
+      } else if (obs.kind === 'boat') {
+        const prevX = obs.x;
+        const omega = Math.abs(obs.speed) / Math.max(1, obs.range);
+        obs.x = obs.baseX + Math.sin(time * omega + obs.phase) * obs.range;
+        obs.vx = (obs.x - prevX) / Math.max(dt, 0.001);
+
+        // Intelligent pattern: weave gently and steer slightly away when MV G0269 approaches
+        let targetLane = obs.baseLane + Math.sin(time * 1.2 + obs.phase) * 0.25;
+        if (ship && Math.abs(ship.x - obs.x) < 340) {
+          targetLane += obs.laneOffset >= ship.laneOffset ? 0.28 : -0.28;
+        }
+        targetLane = Math.max(-0.88, Math.min(0.88, targetLane));
+        obs.laneOffset += (targetLane - obs.laneOffset) * Math.min(1, 2.2 * dt);
       }
     }
 
@@ -310,9 +349,44 @@ export class ObstacleAndPlatformSystem {
         this._drawRockAndDebris(renderer.ctx, sx, sy, scale, obs, environment.time);
       } else if (obs.kind === 'platform') {
         this._drawMovingPlatform(renderer.ctx, sx, sy, scale, slope, obs, environment.time);
+      } else if (obs.kind === 'boat') {
+        this._drawSmallBoat(renderer.ctx, sx, sy, scale, slope, obs, environment.time);
       }
       renderer.countDraw(2);
     }
+  }
+
+  _drawSmallBoat(ctx, x, y, scale, slope, obs, time) {
+    const dir = obs.vx >= 0 ? 1 : -1;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(dir * scale, scale);
+    ctx.rotate(slope * 0.6);
+
+    // Hull & cabin
+    ctx.fillStyle = obs.color;
+    ctx.beginPath();
+    ctx.moveTo(-26, 6);
+    ctx.lineTo(24, 6);
+    ctx.lineTo(30, -4);
+    ctx.lineTo(-24, -4);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-10, -14, 18, 10);
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(0, -12, 6, 4);
+
+    // Bow wake
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-26, 4);
+    ctx.lineTo(-42 - Math.sin(time * 7) * 4, 7);
+    ctx.stroke();
+
+    ctx.restore();
   }
 
   _drawBarrel(ctx, x, y, scale, slope, obs, time) {

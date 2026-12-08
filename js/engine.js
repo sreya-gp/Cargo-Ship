@@ -624,7 +624,7 @@ export class GameEngine {
       : shipControls;
 
     this.environment.update(dt, this.camera);
-    this.obstacles.update(dt, this.environment.time);
+    this.obstacles.update(dt, this.environment.time, this.ship);
 
     const waveSlope = this.environment.getWaveSlope(this.ship.x);
     const stabilityResult = this.stability.update(
