@@ -356,16 +356,25 @@ kbd {
 .touch-btn {
   width: 58px;
   height: 58px;
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
+  background: linear-gradient(145deg, rgba(14, 38, 64, 0.88), rgba(6, 18, 34, 0.92));
+  border: 1px solid rgba(56, 189, 248, 0.35);
   color: var(--text-primary);
   backdrop-filter: blur(10px);
-  border-radius: 14px;
+  border-radius: 16px;
   font-size: 1.05rem;
   font-weight: 700;
   display: grid;
   place-items: center;
   cursor: pointer;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 110ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.touch-btn:active,
+.touch-btn.active {
+  transform: scale(0.92);
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.55);
 }
 
 .touch-sm {

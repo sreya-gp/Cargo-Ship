@@ -158,6 +158,7 @@ export class CargoShipEntity {
     this.smokeTimer = 0;
     this.wakeTimer = 0;
     this.turnSplashTimer = 0;
+    this.propellerAngle = 0;
   }
 
   triggerDamageFlash(pushDir = -1) {
@@ -190,11 +191,9 @@ export class CargoShipEntity {
     this.recoilTilt *= Math.pow(0.03, dt);
     const { steerX, steerY, brake } = controls;
 
-    // 1. Update heading target & smooth turning interpolation
+    // 1. Update heading target & smooth turning interpolation (A/Left = turn left, D/Right = turn right)
     if (steerX !== 0 && !brake) {
       this.targetFacing = steerX > 0 ? 1 : -1;
-    } else if (Math.abs(this.vx) > 18 && Math.sign(this.vx) !== this.targetFacing && steerX === 0) {
-      this.targetFacing = Math.sign(this.vx);
     }
 
     const facingDiff = this.targetFacing - this.visualFacing;
@@ -210,18 +209,23 @@ export class CargoShipEntity {
       this.visualFacing = this.targetFacing;
     }
 
-    // Smooth throttle ramp for weighty cargo-ship feel
-    const targetThrottle = brake ? 0 : steerX;
+    // Smooth throttle ramp: W/Up accelerates along facing, S/Down slows/reverses, A/D also gently assists
+    const accelInput = steerY !== 0 ? -steerY : steerX * 0.72;
+    const targetThrottle = brake ? 0 : accelInput;
     const throttleRate = targetThrottle === 0 ? 2.6 : 3.4;
     this.throttle += (targetThrottle - this.throttle) * Math.min(1, throttleRate * dt);
     if (Math.abs(this.throttle) < 0.01 && targetThrottle === 0) {
       this.throttle = 0;
     }
 
+    // Spin animated stern propeller proportional to engine throttle
+    this.propellerAngle += (2.5 + Math.abs(this.throttle) * 20) * dt;
+
     // 2. Horizontal acceleration & hydrodynamic drag / braking
     const dragFactor = brake ? this.brakeDrag : this.waterDrag;
     const turnSlowdown = this.isTurning ? 0.55 : 1.0;
-    const thrust = this.throttle * this.accel * turnSlowdown;
+    const thrustDir = steerY !== 0 ? this.targetFacing : 1;
+    const thrust = this.throttle * thrustDir * this.accel * turnSlowdown;
     // Combine linear & quadratic hydrodynamic drag for realistic coasting
     const dragForce = -this.vx * dragFactor - this.vx * Math.abs(this.vx) * 0.0025;
     this.vx += (thrust + dragForce) * dt;
@@ -459,6 +463,18 @@ export class CargoShipEntity {
 
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(-130, 3.5, 272, 2);
+
+    // Animated spinning bronze stern propeller & rudder
+    ctx.save();
+    ctx.translate(-134, 14);
+    const bladeScale = Math.cos(this.propellerAngle);
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(-3, -6 * Math.abs(bladeScale) - 1, 5, 12 * Math.abs(bladeScale) + 2);
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
     // Animated dynamic bow wave crest curling against the stem
     if (speedRatio > 0.12) {
