@@ -259,7 +259,7 @@ export class MissionSystem {
     this.warn30Fired = this.timeRemaining <= 30;
     this.warn15Fired = this.timeRemaining <= 15;
     this.warn5Fired = this.timeRemaining <= 5;
-    this.lastTickSecond = Math.min(6, Math.ceil(this.timeRemaining) + 1);
+    this.lastTickSecond = Math.min(11, Math.ceil(this.timeRemaining) + 1);
   }
 
   getCurrentMission() {
@@ -376,7 +376,7 @@ export class MissionSystem {
       this.warn5Fired = true;
       this.onToast('🚨 FINAL 5 SECONDS!', true);
     }
-    if (this.timeRemaining <= 5 && this.timeRemaining > 0) {
+    if (this.timeRemaining <= 10 && this.timeRemaining > 0) {
       const wholeSec = Math.ceil(this.timeRemaining);
       if (wholeSec < this.lastTickSecond) {
         this.lastTickSecond = wholeSec;
@@ -524,7 +524,8 @@ export class MissionSystem {
       medal = { tier: 'SILVER', label: '🥈 SILVER CAPTAIN MEDAL', reward: 300 };
     }
 
-    this.score += mission.reward + cargoBonus + stabilityBonus + speedBonus + medal.reward;
+    const noDamageBonus = this.collisionsCount === 0 && hullHealth >= 100 ? 250 : 0;
+    this.score += mission.reward + cargoBonus + stabilityBonus + speedBonus + medal.reward + noDamageBonus;
 
     let unlockedLevel = this.unlockedLevel;
     let unlockText = '';
