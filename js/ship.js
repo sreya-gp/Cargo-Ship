@@ -151,6 +151,9 @@ export class CargoShipEntity {
     this.impactVel = 0;
 
     this.hullHealth = 100;
+    this.engineHealth = 100;
+    this.steeringHealth = 100;
+    this.cargoIntegrity = 100;
     this.damageCooldown = 0;
     this.damageFlashTimer = 0;
     this.recoilTilt = 0;
@@ -166,6 +169,27 @@ export class CargoShipEntity {
     this.damageFlashTimer = 0.45;
     this.recoilTilt = -pushDir * 0.085;
     this.impactVel += 38;
+  }
+
+  applySubsystemDamage(amount, kind = 'hull') {
+    this.hullHealth = Math.max(0, this.hullHealth - amount);
+    if (kind === 'engine') {
+      this.engineHealth = Math.max(0, this.engineHealth - amount * 1.35);
+    } else if (kind === 'steering') {
+      this.steeringHealth = Math.max(0, this.steeringHealth - amount * 1.35);
+    } else if (kind === 'cargo') {
+      this.cargoIntegrity = Math.max(0, this.cargoIntegrity - amount * 1.25);
+    } else {
+      this.engineHealth = Math.max(0, this.engineHealth - amount * 0.45);
+      this.steeringHealth = Math.max(0, this.steeringHealth - amount * 0.4);
+    }
+  }
+
+  repairAll(amount = 25) {
+    this.hullHealth = Math.min(100, this.hullHealth + amount);
+    this.engineHealth = Math.min(100, this.engineHealth + amount);
+    this.steeringHealth = Math.min(100, this.steeringHealth + amount);
+    this.cargoIntegrity = Math.min(100, this.cargoIntegrity + amount);
   }
 
   getTotalTilt() {
