@@ -200,7 +200,10 @@ export class CargoShipEntity {
     const facingDiff = this.targetFacing - this.visualFacing;
     this.isTurning = Math.abs(facingDiff) > 0.06;
     if (Math.abs(facingDiff) > 0.002) {
-      const turnRate = 3.2;
+      // Ship turning limitations: heavier cargo & very low/high speeds limit rudder turn rate
+      const speedRatioTurn = Math.min(1, Math.abs(this.vx) / 110);
+      const weightPenalty = Math.max(0.58, 1 - cargoWeight * 0.0022);
+      const turnRate = (1.55 + speedRatioTurn * 1.95) * weightPenalty;
       const step = Math.sign(facingDiff) * Math.min(Math.abs(facingDiff), turnRate * dt);
       this.visualFacing += step;
     } else {

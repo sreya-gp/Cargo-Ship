@@ -9,6 +9,7 @@ import { StabilitySystem } from './stability.js';
 import { MissionSystem, ConfettiSystem } from './missions.js';
 import { ObstacleAndPlatformSystem } from './obstacles.js';
 import { CargoCraneSystem } from './crane.js';
+import { HarborNavigationSystem } from './navigation.js';
 
 /**
  * Handles keyboard and responsive touch input for side-scrolling navigation.
@@ -143,6 +144,7 @@ export class GameEngine {
     );
     this.stability = new StabilitySystem();
     this.obstacles = new ObstacleAndPlatformSystem();
+    this.navigation = new HarborNavigationSystem();
     this.crane = new CargoCraneSystem(this.sound, this.cargo, this.particles);
     this.confetti = new ConfettiSystem();
     this.missions = new MissionSystem(
@@ -312,6 +314,7 @@ export class GameEngine {
     this.cargo.resetForLevel(targetLevel);
     this.crane.reset();
     this.obstacles.resetForLevel(targetLevel);
+    this.navigation.resetForLevel(targetLevel);
     this.missions.startLevel(targetLevel, cfg.startX, resetScore);
     this.camera.snapTo(this.ship.x);
 
@@ -557,7 +560,8 @@ export class GameEngine {
         this.cargo.getTotalWeight(),
         this.stability.totalListAngle
       );
-      this.camera.update(this.ship.x, this.ship.vx, this.ship.visualFacing, dt);
+      const inNarrow = this.navigation.isInNarrowChannel(this.ship.x);
+    this.camera.update(this.ship.x, this.ship.vx, this.ship.visualFacing, dt, inNarrow);
       this._updateHUD();
     }
 
@@ -662,6 +666,22 @@ export class GameEngine {
       }
     }
 
+    // Check narrow harbor dock walls & checkpoint gates
+    const navResult = this.navigation.update(this.ship, this.environment, this.particles);
+    if (navResult.wallHit) {
+      this.missions.notifyCollision();
+      this.ship.hullHealth = Math.max(0, this.ship.hullHealth - navResult.wallHit.damage);
+      this.missions.score = Math.max(0, this.missions.score - navResult.wallHit.scorePenalty);
+      this.camera.addTrauma(0.55);
+      this.sound.playCollisionImpact();
+      this._showToast(`DOCK WALL IMPACT! -${navResult.wallHit.damage}% HULL`, true);
+    }
+    if (navResult.clearedCheckpoint) {
+      this.missions.score += 150;
+      this.sound.playMissionComplete();
+      this._showToast(`${navResult.clearedCheckpoint.label} CLEARED! +150 PTS`);
+    }
+
     this._missionState = this.missions.update(dt, {
       ship: this.ship,
       controls: activeControls,
@@ -680,7 +700,8 @@ export class GameEngine {
 
     this.particles.update(dt);
     this.confetti.update(dt);
-    this.camera.update(this.ship.x, this.ship.vx, this.ship.visualFacing, dt);
+    const inNarrow = this.navigation.isInNarrowChannel(this.ship.x);
+    this.camera.update(this.ship.x, this.ship.vx, this.ship.visualFacing, dt, inNarrow);
 
     this._updateHUD();
   }
@@ -703,14 +724,16 @@ export class GameEngine {
       activePort.label
     );
 
-    // Hero G0269 Cargo Ship, 2.5D depth-sorted obstacles/platforms, crane rig, reflection & wakes
+    // Hero G0269 Cargo Ship, 2.5D depth-sorted obstacles/walls, crane rig, reflection & wakes
     environment.renderShipReflection(renderer, camera, ship);
+    this.navigation.renderBackStructures(renderer, camera, environment, ship);
     this.obstacles.renderBackObstacles(renderer, camera, environment, ship);
     particles.renderBehindShip(renderer, camera);
     ship.render(renderer, camera, environment.time, this.cargo);
     this.crane.render(renderer, camera, ship, environment);
     this.cargo.renderFallingContainers(renderer, camera, ship.scale);
     this.obstacles.renderFrontObstacles(renderer, camera, environment, ship);
+    this.navigation.renderFrontStructures(renderer, camera, environment, ship);
     particles.renderInFrontOfShip(renderer, camera);
 
     // Layer 5 (Foreground multi-frequency ocean waves, sunlight reflections, buoys & mist)

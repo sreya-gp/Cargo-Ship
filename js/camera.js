@@ -16,6 +16,7 @@ export class Camera2D {
     this.trauma = 0;
     this.shakeX = 0;
     this.shakeY = 0;
+    this.zoom = 1.0;
   }
 
   addTrauma(amount) {
@@ -33,7 +34,7 @@ export class Camera2D {
     this.x = Math.max(0, Math.min(WORLD_CONFIG.width - this.viewportWidth, desired));
   }
 
-  update(targetX, targetVx, visualFacing = 1, dt = 0.016) {
+  update(targetX, targetVx, visualFacing = 1, dt = 0.016, inNarrowChannel = false) {
     this.swayClock += dt;
     // Place ship comfortably off-center toward the direction it is facing + velocity look-ahead
     const framingOffset = visualFacing >= 0 ? 0.34 : 0.66;
@@ -41,6 +42,11 @@ export class Camera2D {
     const alpha = 1 - Math.exp(-this.smoothing * dt);
     this.x += (desiredX - this.x) * alpha;
     this.clampToWorld();
+
+    // Cinematic zoom: tighten framing in narrow harbor channels, widen at high speed
+    const speedRatio = Math.min(1, Math.abs(targetVx) / 210);
+    const targetZoom = inNarrowChannel ? 1.1 : 1.0 - speedRatio * 0.05;
+    this.zoom += (targetZoom - this.zoom) * Math.min(1, 2.4 * dt);
 
     // Decay trauma-based impact screen shake
     if (this.trauma > 0.002) {
