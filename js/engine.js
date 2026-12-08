@@ -316,6 +316,7 @@ export class GameEngine {
     this.crane.reset();
     this.obstacles.resetForLevel(targetLevel);
     this.navigation.resetForLevel(targetLevel);
+    this.environment.setSunsetTheme(targetLevel >= 5);
     this.missions.startLevel(targetLevel, cfg.startX, resetScore);
     this.camera.snapTo(this.ship.x);
 

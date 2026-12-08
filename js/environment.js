@@ -55,6 +55,10 @@ export class EnvironmentSystem {
     this.targetStormIntensity = scale <= 1.05 ? 0 : Math.min(1, (scale - 1.0) / 1.05);
   }
 
+  setSunsetTheme(enabled) {
+    this.sunsetTheme = Boolean(enabled);
+  }
+
   getWindForce() {
     return this.windForce;
   }
@@ -1562,11 +1566,27 @@ export class EnvironmentSystem {
   _renderSunHazeOverlay(renderer, horizonY) {
     const { ctx, width, height } = renderer;
     const haze = ctx.createLinearGradient(0, horizonY - 40, 0, height);
-    haze.addColorStop(0, 'rgba(255, 224, 150, 0.08)');
-    haze.addColorStop(0.25, 'rgba(255, 224, 150, 0)');
-    haze.addColorStop(1, 'rgba(3, 18, 34, 0.24)');
+    if (this.sunsetTheme) {
+      haze.addColorStop(0, 'rgba(251, 146, 60, 0.24)');
+      haze.addColorStop(0.28, 'rgba(244, 63, 94, 0.10)');
+      haze.addColorStop(1, 'rgba(15, 23, 42, 0.30)');
+    } else {
+      haze.addColorStop(0, 'rgba(255, 224, 150, 0.08)');
+      haze.addColorStop(0.25, 'rgba(255, 224, 150, 0)');
+      haze.addColorStop(1, 'rgba(3, 18, 34, 0.24)');
+    }
     ctx.fillStyle = haze;
     ctx.fillRect(0, horizonY - 40, width, height - (horizonY - 40));
+
+    if (this.sunsetTheme) {
+      const sunX = width * this.sunScreenRatioX;
+      const reflGrad = ctx.createLinearGradient(sunX, horizonY, sunX, height);
+      reflGrad.addColorStop(0, 'rgba(253, 186, 116, 0.35)');
+      reflGrad.addColorStop(0.6, 'rgba(251, 146, 60, 0.12)');
+      reflGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      ctx.fillStyle = reflGrad;
+      ctx.fillRect(sunX - 90, horizonY, 180, height - horizonY);
+    }
     renderer.countDraw();
   }
 
