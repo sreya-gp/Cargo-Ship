@@ -1,5 +1,44 @@
 import { LEVEL_CONFIGS } from './config.js';
 
+export const CARGO_ORDERS = Object.freeze([
+  {
+    id: 'order_standard',
+    title: 'Standard Harbor Freight',
+    cargoTypes: ['LIGHT', 'MEDIUM'],
+    requiredCargo: 4,
+    maxWeight: 180,
+    restriction: 'Balanced deck load',
+    deliveryDock: 'Pier A — East Terminal',
+    timeLimit: 120,
+    minStability: 75,
+    reward: 350,
+  },
+  {
+    id: 'order_heavy',
+    title: 'Heavy Industrial Machinery',
+    cargoTypes: ['MEDIUM', 'HEAVY'],
+    requiredCargo: 6,
+    maxWeight: 290,
+    restriction: 'HEAVY max tier 2',
+    deliveryDock: 'Pier B — Foundry Dock',
+    timeLimit: 135,
+    minStability: 72,
+    reward: 650,
+  },
+  {
+    id: 'order_fragile',
+    title: 'Priority Fragile Electronics',
+    cargoTypes: ['LIGHT', 'FRAGILE'],
+    requiredCargo: 5,
+    maxWeight: 150,
+    restriction: 'Do not stack on FRAGILE',
+    deliveryDock: 'Pier C — Logistics Hub',
+    timeLimit: 105,
+    minStability: 80,
+    reward: 850,
+  },
+]);
+
 const STORAGE_KEY = 'g0269_unlocked_level';
 
 const TUTORIAL_MISSIONS = [
@@ -183,6 +222,7 @@ export class MissionSystem {
     this.onWaveScaleChange = onWaveScaleChange;
 
     this.currentLevel = 1;
+    this.activeOrder = CARGO_ORDERS[0];
     this.unlockedLevel = this._loadUnlockedLevel();
     this.score = 0;
 
@@ -226,6 +266,16 @@ export class MissionSystem {
     } catch {
       // Ignore storage failures in restricted contexts
     }
+  }
+
+  selectCargoOrder(orderId) {
+    const found = CARGO_ORDERS.find((o) => o.id === orderId);
+    if (found) this.activeOrder = found;
+    return this.activeOrder;
+  }
+
+  getActiveOrder() {
+    return this.activeOrder;
   }
 
   getLevelConfig() {
