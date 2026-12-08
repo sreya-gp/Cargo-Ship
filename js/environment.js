@@ -1,4 +1,5 @@
 import { PALETTE, PARALLAX_SPEEDS, WORLD_CONFIG } from './config.js';
+import { SpriteAtlas } from './sprites.js';
 
 /**
  * 5-Layer Parallax Ocean & Industrial Harbor Environment.
@@ -7,6 +8,7 @@ import { PALETTE, PARALLAX_SPEEDS, WORLD_CONFIG } from './config.js';
 export class EnvironmentSystem {
   constructor() {
     this.time = 0;
+    this.sprites = new SpriteAtlas();
     this.clouds = [];
     this.seagulls = [];
     this.farMountains = [];
@@ -1334,8 +1336,9 @@ export class EnvironmentSystem {
     ctx.fillStyle = '#0284c7';
     ctx.fillRect(trolleyX - 18, boomY + cableLen, 36, 12);
 
-    // Blinking aviation beacon on crane apex
+    // Blinking aviation beacon on crane apex with bloom halo
     const blink = 0.4 + 0.6 * Math.sin(this.time * 4.5 + crane.trolleyPhase);
+    this.sprites.drawGlow(ctx, 'crimson', x, topY - 4, 16, blink * 0.85);
     ctx.fillStyle = `rgba(244, 63, 94, ${blink})`;
     ctx.beginPath();
     ctx.arc(x, topY - 4, 3.8, 0, Math.PI * 2);
@@ -1476,6 +1479,7 @@ export class EnvironmentSystem {
       ctx.fill();
 
       const flash = 0.35 + 0.65 * Math.sin(this.time * 4 + buoy.phase);
+      this.sprites.drawGlow(ctx, 'gold', 0, -22, 14, flash * 0.85);
       ctx.fillStyle = `rgba(254, 240, 138, ${flash})`;
       ctx.beginPath();
       ctx.arc(0, -22, 3.2, 0, Math.PI * 2);
