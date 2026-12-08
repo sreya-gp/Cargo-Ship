@@ -210,6 +210,7 @@ export class MissionSystem {
   _loadUnlockedLevel() {
     try {
       const raw = Number(localStorage.getItem(STORAGE_KEY));
+      if (raw >= 5) return 5;
       if (raw >= 4) return 4;
       if (raw >= 3) return 3;
       if (raw >= 2) return 2;
@@ -544,7 +545,12 @@ export class MissionSystem {
       this.unlockedLevel = 4;
       this._saveUnlockedLevel(4);
       unlockedLevel = 4;
-      unlockText = '🔓 LEVEL 4 UNLOCKED: OPEN OCEAN LOGISTICS';
+      unlockText = '🔓 LEVEL 4 UNLOCKED: FINAL STORM SURVIVAL';
+    } else if (this.currentLevel === 4 && this.unlockedLevel < 5) {
+      this.unlockedLevel = 5;
+      this._saveUnlockedLevel(5);
+      unlockedLevel = 5;
+      unlockText = '🔓 LEVEL 5 UNLOCKED: LEGENDARY FLEET COMMAND';
     }
 
     const accuracy = Math.max(0, Math.min(100, Math.round(100 - this.collisionsCount * 12)));
