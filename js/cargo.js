@@ -481,6 +481,29 @@ export class CargoContainerSystem {
     this.dragState.pointerY = py;
   }
 
+  rotateDraggedContainer() {
+    if (!this.dragState) return false;
+    const c = this.dragState.container;
+    if (!c.baseSpan) {
+      c.baseSpan = c.span;
+      c.baseWidth = c.width;
+      c.baseHeight = c.height;
+    }
+    c.rotated = !c.rotated;
+    if (c.rotated && c.baseSpan > 1) {
+      c.span = 1;
+      c.width = 28;
+      c.height = c.baseSpan === 3 ? 24 : 20;
+    } else {
+      c.span = c.baseSpan;
+      c.width = c.baseWidth;
+      c.height = c.baseHeight;
+    }
+    this.sound.playPickup();
+    this._notify(`ROTATED ${c.label} (${c.rotated ? '90°' : '0°'})`);
+    return true;
+  }
+
   handlePointerUp(px, py, camera, ship) {
     if (!this.dragState) return;
     const { container, source, originSlot, originTier } = this.dragState;

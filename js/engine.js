@@ -456,6 +456,13 @@ export class GameEngine {
     window.addEventListener('pointercancel', (e) => {
       this.cargo.handlePointerUp(e.clientX, e.clientY, this.camera, this.ship);
     });
+
+    this.canvas.addEventListener('contextmenu', (e) => {
+      if (this.cargo.dragState) {
+        e.preventDefault();
+        this.cargo.rotateDraggedContainer();
+      }
+    });
   }
 
   _toggleSound() {
@@ -582,6 +589,9 @@ export class GameEngine {
     }
     if (this.input.wasPressed('KeyK')) {
       this._toggleCraneMode();
+    }
+    if (this.input.wasPressed('KeyQ')) {
+      this.cargo.rotateDraggedContainer();
     }
     if (this.input.wasPressed('KeyH')) {
       this._toggleHUD();
