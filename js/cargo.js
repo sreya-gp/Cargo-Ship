@@ -829,6 +829,7 @@ export class CargoContainerSystem {
     // 1. Update deck container vertical bounce + dynamic tilt/wave lateral reaction
     for (let i = this.deckContainers.length - 1; i >= 0; i--) {
       const c = this.deckContainers[i];
+      c.isEmergencyUnstable = Math.abs(c.slideOffsetX || 0) > 2.2 || (stability < 56 && c.tier >= 1);
       if (c.animYOffset < 0 || Math.abs(c.animVy) > 1) {
         c.animVy += 980 * dt; // Gravity pull during stack drop
         c.animYOffset += c.animVy * dt;
@@ -1111,6 +1112,13 @@ export class CargoContainerSystem {
   /**
    * Renders stacked containers + snap ghost preview in ship-local transform space.
    */
+  getCargoSafetyPercent() {
+    if (this.deckContainers.length === 0) return 100;
+    const unstableCount = this.deckContainers.filter((c) => c.isEmergencyUnstable).length;
+    const ratio = (this.deckContainers.length - unstableCount) / this.deckContainers.length;
+    return Math.max(0, Math.min(100, Math.round(ratio * 100)));
+  }
+
   renderOnShipDeck(ctx, dir) {
     // Subtle bay slot markers when dragging
     if (this.dragState) {
@@ -1143,6 +1151,16 @@ export class CargoContainerSystem {
       this._drawContainerSprite(ctx, -rect.w * 0.5, -rect.h * 0.5, rect.w, rect.h, c.color, c.label, dir);
 
       // Edge & instability warning aura on shifting/outer-bay containers
+      if (c.isEmergencyUnstable) {
+        const pulse = 0.55 + 0.45 * Math.sin(nowSec * 12 + c.uid);
+        ctx.fillStyle = `rgba(239, 68, 68, ${(pulse * 0.9).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(0, -rect.h * 0.5 - 5, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(-rect.w * 0.5 - 1, -rect.h * 0.5 - 1, rect.w + 2, rect.h + 2);
+      }
       const atOuterBay = c.slot === 0 || c.slot + c.span >= DECK_GRID.slots;
       const shifting = Math.abs(c.slideOffsetX || 0) > 3.5;
       if ((shifting || (atOuterBay && this.instabilityRatio > 0.35)) && !this.hasContainerAbove(c)) {
