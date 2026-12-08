@@ -209,6 +209,69 @@
       </div>
     </div>
 
+    <!-- Animated Game Intro -->
+    <section id="intro-overlay" class="intro-overlay" aria-label="Game Intro">
+      <div class="intro-content">
+        <p class="intro-eyebrow">MARITIME LOGISTICS EXPEDITION</p>
+        <h1 class="intro-title">G0269 CARGO SHIP</h1>
+        <div class="intro-line"></div>
+        <p class="intro-sub">NAVIGATE · BALANCE · DELIVER</p>
+      </div>
+    </section>
+
+    <!-- Professional Main Menu -->
+    <section id="main-menu-overlay" class="pause-overlay hidden" aria-label="Main Menu">
+      <div class="menu-card">
+        <p class="pause-eyebrow">MV G0269 · MARITIME COMMAND</p>
+        <h1 class="menu-title">CARGO SHIP</h1>
+        <p class="menu-desc">
+          Pilot heavy freighter MV G0269 through animated ocean swells, narrow harbor channels, and crane loading yards.
+        </p>
+        <div class="menu-actions">
+          <button id="menu-btn-play" class="hud-btn primary-btn menu-btn" type="button">▶ PLAY</button>
+          <button id="menu-btn-levels" class="hud-btn menu-btn" type="button">SELECT LEVEL</button>
+          <button id="menu-btn-settings" class="hud-btn menu-btn" type="button">⚙ SETTINGS</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level Selection Screen -->
+    <section id="level-select-overlay" class="pause-overlay hidden" aria-label="Level Selection">
+      <div class="menu-card level-card-wrap">
+        <p class="pause-eyebrow">VOYAGE ROUTES</p>
+        <h2>SELECT LEVEL</h2>
+        <div id="level-select-grid" class="level-select-grid"></div>
+        <div class="complete-actions">
+          <button id="btn-levels-back" class="hud-btn" type="button">← BACK TO MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings Screen -->
+    <section id="settings-overlay" class="pause-overlay hidden" aria-label="Settings">
+      <div class="menu-card">
+        <p class="pause-eyebrow">BRIDGE CONFIGURATION</p>
+        <h2>SETTINGS</h2>
+        <div class="settings-list">
+          <label class="setting-row">
+            <span>Sound Effects</span>
+            <input id="set-sound" type="checkbox" checked />
+          </label>
+          <label class="setting-row">
+            <span>Touch Controls</span>
+            <input id="set-touch" type="checkbox" />
+          </label>
+          <label class="setting-row">
+            <span>FPS Telemetry</span>
+            <input id="set-fps" type="checkbox" />
+          </label>
+        </div>
+        <div class="complete-actions">
+          <button id="btn-settings-back" class="hud-btn primary-btn" type="button">SAVE & BACK</button>
+        </div>
+      </div>
+    </section>
+
     <!-- Level Complete Celebration Screen -->
     <div id="level-complete-overlay" class="pause-overlay hidden" role="dialog" aria-label="Level Complete">
       <div class="complete-card">
@@ -232,6 +295,6 @@
     </div>
   </div>
 
-  <script type="module" src="game.js"></script>
+  <script type="module" src="script.js"></script>
 </body>
 </html>
