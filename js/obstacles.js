@@ -6,11 +6,17 @@ export class ObstacleAndPlatformSystem {
   constructor() {
     this.obstacles = [];
     this.popups = [];
+    this.aiShips = [];
   }
 
   resetForLevel(levelId = 1) {
     this.obstacles = [];
     this.popups = [];
+    this.aiShips = [
+      { id: 'ai_tug_1', size: 'tug', x: 960, minX: 620, maxX: 2100, lane: -0.35, speed: 46, dir: 1, dockPause: 0, length: 76 },
+      { id: 'ai_feeder_1', size: 'feeder', x: 2850, minX: 1950, maxX: 4150, lane: 0.38, speed: 58 * (levelId >= 2 ? 1.15 : 1), dir: -1, dockPause: 0, length: 118 },
+      { id: 'ai_freighter_1', size: 'freighter', x: 4720, minX: 3800, maxX: 6150, lane: -0.25, speed: 42 * (levelId >= 2 ? 1.15 : 1), dir: 1, dockPause: 0, length: 152 },
+    ];
     const speedMult = levelId === 3 ? 1.48 : levelId === 2 ? 1.24 : 1.0;
 
     // 1. Floating Barrels (bobbing & drifting across sea lanes)
