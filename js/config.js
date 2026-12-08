@@ -88,13 +88,13 @@ export const LEVEL_CONFIGS = Object.freeze({
   },
   5: {
     id: 5,
-    name: 'LEGENDARY FLEET COMMAND',
-    subtitle: 'Master fleet command across open-sea megaship routes.',
+    name: 'ULTIMATE CARGO CHAMPIONSHIP',
+    subtitle: 'Final multi-stage championship: crane loading, heavy cargo balance, storm waves, AI traffic & timed docking.',
     startX: 480,
     waveScale: 2.35,
     timeLimit: 130,
     requiredCargo: 8,
-    minStability: 72,
+    minStability: 74,
     portZone: { startX: 6350, endX: 6850, dockX: 6600 },
   },
 });
